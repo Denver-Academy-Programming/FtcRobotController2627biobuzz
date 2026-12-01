@@ -33,12 +33,13 @@ import com.qualcomm.robotcore.util.ElapsedTime;
  *   2. (optional) shoot the preload straight ahead at LAUNCHER_DEFAULT_POWER -> set the robot up aimed at the HIVE
  *   3. drive off the starting line to score AUTO LEAVE
  *
- * Driving uses the wheel encoders for distance. If the encoders aren't plugged in it notices within half a
- * second and falls back to driving for a fixed time, so it still leaves.
+ * Leaving is a timed drive: it drives at LEAVE_POWER for the drive time picked during INIT.
  *
- * Options can be changed on gamepad1 during INIT (shown on telemetry):
+ * Options can be changed on gamepad1 OR gamepad2 during INIT, before pressing START (shown on telemetry).
+ * If the buttons don't respond, the gamepad isn't bound: press START + A on it.
  *   Dpad up/down     start delay +/- 1 second
  *   Dpad left/right  leave direction (forward / backward)
+ *   Bumpers L/R      drive time -/+ 0.25 second
  *   Y                shoot preload on/off (drive-only auto if the shooter is broken)
  */
 @Autonomous(name = "StarterBot Auto", group = "StarterBot")
@@ -46,11 +47,10 @@ public class AutoMode extends LinearOpMode {
 
     // Tune these on the practice field.
     private static final double SHOOT_TIME_SEC = 4.0;      // how long to feed (enough to empty the hopper)
-    private static final double LEAVE_DISTANCE_IN = 24.0;
     private static final double LEAVE_POWER = 0.4;
-    private static final double LEAVE_TIMEOUT_SEC = 3.0;   // never drive longer than this
-    private static final double ENCODER_CHECK_SEC = 0.5;   // if wheels "haven't moved" by now, encoders are unplugged
-    private static final double LEAVE_FALLBACK_SEC = 1.0;  // time-based drive when there are no encoders
+    private static final double DRIVE_TIME_DEFAULT_SEC = 1.0; // starting value, change it on the gamepad in INIT
+    private static final double DRIVE_TIME_STEP_SEC = 0.25;
+    private static final double DRIVE_TIME_MAX_SEC = 10.0;
 
     private final StarterBotHardware robot = new StarterBotHardware();
     private final ElapsedTime timer = new ElapsedTime();
@@ -58,6 +58,11 @@ public class AutoMode extends LinearOpMode {
     private int startDelaySec = 0;
     private boolean leaveForward = false; // backward = away from the HIVE we just shot into
     private boolean shoot = true;
+    private double driveTimeSec = DRIVE_TIME_DEFAULT_SEC;
+
+    // What actually happened, shown at the end so the drive team can see why auto did what it did.
+    private String shootResult = "skipped";
+    private String leaveResult = "not run";
 
     @Override
     public void runOpMode() {
@@ -65,17 +70,24 @@ public class AutoMode extends LinearOpMode {
 
         // Let the drive team pick options while waiting for START.
         while (opModeInInit()) {
-            if (gamepad1.dpadUpWasPressed()) startDelaySec = Math.min(startDelaySec + 1, 15);
-            if (gamepad1.dpadDownWasPressed()) startDelaySec = Math.max(startDelaySec - 1, 0);
-            if (gamepad1.dpadLeftWasPressed() || gamepad1.dpadRightWasPressed()) leaveForward = !leaveForward;
-            if (gamepad1.yWasPressed()) shoot = !shoot;
+            if (gamepad1.dpadUpWasPressed() || gamepad2.dpadUpWasPressed()) startDelaySec = Math.min(startDelaySec + 1, 15);
+            if (gamepad1.dpadDownWasPressed() || gamepad2.dpadDownWasPressed()) startDelaySec = Math.max(startDelaySec - 1, 0);
+            if (gamepad1.dpadLeftWasPressed() || gamepad1.dpadRightWasPressed()
+                    || gamepad2.dpadLeftWasPressed() || gamepad2.dpadRightWasPressed()) leaveForward = !leaveForward;
+            if (gamepad1.rightBumperWasPressed() || gamepad2.rightBumperWasPressed())
+                driveTimeSec = Math.min(driveTimeSec + DRIVE_TIME_STEP_SEC, DRIVE_TIME_MAX_SEC);
+            if (gamepad1.leftBumperWasPressed() || gamepad2.leftBumperWasPressed())
+                driveTimeSec = Math.max(driveTimeSec - DRIVE_TIME_STEP_SEC, 0);
+            if (gamepad1.yWasPressed() || gamepad2.yWasPressed()) shoot = !shoot;
 
             String missing = robot.missing();
             if (!missing.isEmpty()) telemetry.addData("MISSING (check config names)", missing);
-            telemetry.addLine("Ready. Change options with gamepad1:");
+            telemetry.addLine("Ready. Change options with the gamepad BEFORE pressing START");
+            telemetry.addLine("(no response? press START + A on the gamepad to bind it)");
             telemetry.addData("Start delay (dpad up/down)", "%d s", startDelaySec);
+            telemetry.addData("Drive time (bumpers L/R)", "%.2f s", driveTimeSec);
             telemetry.addData("Leave direction (dpad L/R)", leaveForward ? "FORWARD" : "BACKWARD");
-            telemetry.addData("Shoot preload (Y)", shoot ? "YES  power %.2f" : "NO",
+            telemetry.addData("Shoot preload (Y)", shoot ? "YES  power %.3f" : "NO",
                     StarterBotHardware.LAUNCHER_DEFAULT_POWER);
             telemetry.addData("Battery", "%.1f V", robot.batteryVoltage());
             telemetry.update();
@@ -87,16 +99,25 @@ public class AutoMode extends LinearOpMode {
         leave();
 
         robot.stopAll();
-        telemetry.addData("Auto", "Done");
-        telemetry.update();
+
+        // Keep the summary on screen until the period ends instead of jumping straight back to INIT.
+        while (opModeIsActive()) {
+            telemetry.addData("Auto", "Done - press STOP");
+            telemetry.addData("Shoot", shootResult);
+            telemetry.addData("Leave", leaveResult);
+            telemetry.update();
+            sleep(50);
+        }
     }
 
     private void shootPreload() {
         robot.setLauncherPower(StarterBotHardware.LAUNCHER_DEFAULT_POWER);
         waitSeconds(StarterBotHardware.LAUNCHER_SPINUP_SEC, "Spinning up");
 
+        double peakRpm = 0;
         timer.reset();
         while (opModeIsActive() && timer.seconds() < SHOOT_TIME_SEC) {
+            peakRpm = Math.max(peakRpm, robot.launcherRpm());
             robot.setLauncherPower(StarterBotHardware.LAUNCHER_DEFAULT_POWER); // re-apply voltage compensation
             robot.setFeeder(1);
             robot.setIntake(StarterBotHardware.INTAKE_SHOOT_BOOST);
@@ -107,28 +128,24 @@ public class AutoMode extends LinearOpMode {
         robot.setFeeder(0);
         robot.setIntake(0);
         robot.setLauncherPower(0);
+        shootResult = String.format("fed %.1f s at power %.3f, peak %.0f RPM (0 = no encoder)",
+                Math.min(timer.seconds(), SHOOT_TIME_SEC), StarterBotHardware.LAUNCHER_DEFAULT_POWER, peakRpm);
     }
 
     private void leave() {
         double power = leaveForward ? LEAVE_POWER : -LEAVE_POWER;
-        boolean useEncoders = true;
 
         robot.resetDriveEncoders();
         timer.reset();
-        while (opModeIsActive() && timer.seconds() < LEAVE_TIMEOUT_SEC) {
-            double inches = robot.averageDriveInches();
-            if (useEncoders && timer.seconds() > ENCODER_CHECK_SEC && inches < 0.5) useEncoders = false;
-
-            boolean done = useEncoders ? inches >= LEAVE_DISTANCE_IN : timer.seconds() >= LEAVE_FALLBACK_SEC;
-            if (done) break;
-
+        while (opModeIsActive() && timer.seconds() < driveTimeSec) {
             robot.drive(power, 0);
-            telemetry.addData("Auto", useEncoders
-                    ? String.format("Leaving: %.1f / %.1f in", inches, LEAVE_DISTANCE_IN)
-                    : String.format("Leaving (no encoders, timed): %.1f s", timer.seconds()));
+            telemetry.addData("Auto", "Leaving: %.1f / %.2f s", timer.seconds(), driveTimeSec);
             telemetry.update();
         }
         robot.drive(0, 0);
+        leaveResult = String.format("%s for %.2f s at power %.2f (encoders read %.1f in, 0 = unplugged)",
+                leaveForward ? "forward" : "backward", Math.min(timer.seconds(), driveTimeSec), LEAVE_POWER,
+                robot.averageDriveInches());
     }
 
     private void waitSeconds(double seconds, String label) {

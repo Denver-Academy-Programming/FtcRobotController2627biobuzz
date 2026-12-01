@@ -115,7 +115,7 @@ public class StarterBotTeleOp extends OpMode {
         telemetry.addData("Drive", gamepad1.left_bumper ? "SLOW" : "normal");
         telemetry.addData("Launcher", "%s  %s", launcherOn ? "ON" : "off",
                 shooting ? (spunUp ? "FIRING" : "spinning up...") : (spunUp ? "READY" : ""));
-        telemetry.addData("Launcher power (dpad)", "%.2f", launcherPower);
+        telemetry.addData("Launcher power (dpad)", "%.3f", launcherPower);
         telemetry.addData("Launcher speed", "%.0f RPM (0 = no encoder, that's OK)", robot.launcherRpm());
         telemetry.addData("Battery", "%.1f V", robot.batteryVoltage());
         telemetry.addData("Intake", "%.2f", StarterBotHardware.clip(intakePower, -1, 1));
