@@ -37,13 +37,20 @@ import java.util.List;
  * Both StarterBotTeleOp and AutoMode use this so names, directions and tuning live in one place.
  *
  * Robot configuration names (set these on the Driver Station):
- *   Motors:    Rear_Left, Rear_Right, intake, launcher
- *   CR Servos: left_intake_servo, right_intake_servo, windmillServo
+ *   Motors:    Rear_Left, Rear_Right, launcher, intake (feeder motor, port 3)
+ *   CR Servos: left_transition_servo, right_transition_servo
  *
  * Every device is optional: if a name is missing from the configuration the OpMode still runs, that part just
  * does nothing, and telemetry lists it under "MISSING". (A device that's configured but unplugged reads 0.)
  */
 public class StarterBotHardware {
+
+    // ---------------- Feeder ("intake" motor) ----------------
+    // Flip this if the feeder spins the wrong way when shooting (positive feeder power = feed into launcher).
+    public static final boolean REVERSE_FEEDER = true;
+    // Transition servos also run with the feeder. Flip a boolean if that servo spins the wrong way when feeding.
+    public static final boolean REVERSE_LEFT_TRANSITION = false;
+    public static final boolean REVERSE_RIGHT_TRANSITION = true;
 
     // ---------------- Launcher ----------------
     // The launcher runs open-loop (plain power, no encoder needed), corrected for battery voltage so a fresh
@@ -56,9 +63,6 @@ public class StarterBotHardware {
     public static final double NOMINAL_VOLTAGE = 12.0;
     public static final double LAUNCHER_TICKS_PER_REV = 28.0; // goBILDA 6000 RPM motor, for the RPM readout only
 
-    // Extra intake power while feeding, helps push stuck POLLEN up to the windmill.
-    public static final double INTAKE_SHOOT_BOOST = 0.5;
-
     // ---------------- Drive ----------------
     // goBILDA 5203 312 RPM motors (537.7 ticks/rev) and 104 mm wheels. Only used by auto for distance.
     public static final double DRIVE_TICKS_PER_REV = 537.7;
@@ -66,9 +70,9 @@ public class StarterBotHardware {
     public static final double DRIVE_TICKS_PER_INCH = DRIVE_TICKS_PER_REV / (WHEEL_DIAMETER_INCHES * Math.PI);
 
     public DcMotor rearLeft, rearRight;
-    public DcMotor intake;
     public DcMotorEx launcher;
-    public CRServo leftIntakeServo, rightIntakeServo, windmillServo;
+    public DcMotor feeder;
+    public CRServo leftTransitionServo, rightTransitionServo;
 
     private HardwareMap hardwareMap;
     private final List<String> missing = new ArrayList<>();
@@ -80,11 +84,10 @@ public class StarterBotHardware {
 
         rearLeft = opt(DcMotor.class, "Rear_Left");
         rearRight = opt(DcMotor.class, "Rear_Right");
-        intake = opt(DcMotor.class, "intake");
         launcher = opt(DcMotorEx.class, "launcher");
-        leftIntakeServo = opt(CRServo.class, "left_intake_servo");
-        rightIntakeServo = opt(CRServo.class, "right_intake_servo");
-        windmillServo = opt(CRServo.class, "windmillServo");
+        feeder = opt(DcMotor.class, "intake");
+        leftTransitionServo = opt(CRServo.class, "left_transition_servo");
+        rightTransitionServo = opt(CRServo.class, "right_transition_servo");
 
         // Pushing the left stick forward MUST drive the robot forward. Flip these if it doesn't.
         if (rearLeft != null) rearLeft.setDirection(DcMotor.Direction.FORWARD);
@@ -96,11 +99,6 @@ public class StarterBotHardware {
             m.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
         }
 
-        if (intake != null) {
-            intake.setDirection(DcMotorSimple.Direction.REVERSE);
-            intake.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
-        }
-
         if (launcher != null) {
             // Open loop: with RUN_USING_ENCODER and an unplugged/broken encoder cable the motor runs flat out,
             // which is a classic "launcher way too powerful" cause. Plain power avoids that entirely.
@@ -108,9 +106,15 @@ public class StarterBotHardware {
             launcher.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT); // coast down, don't slam the flywheel
         }
 
-        // Both intake servos must pull elements inward, so one is reversed.
-        if (rightIntakeServo != null) rightIntakeServo.setDirection(DcMotorSimple.Direction.REVERSE);
-        if (windmillServo != null) windmillServo.setDirection(DcMotorSimple.Direction.REVERSE);
+        if (feeder != null) {
+            feeder.setDirection(REVERSE_FEEDER ? DcMotorSimple.Direction.REVERSE : DcMotorSimple.Direction.FORWARD);
+            feeder.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
+            feeder.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
+        }
+        if (leftTransitionServo != null) leftTransitionServo.setDirection(
+                REVERSE_LEFT_TRANSITION ? DcMotorSimple.Direction.REVERSE : DcMotorSimple.Direction.FORWARD);
+        if (rightTransitionServo != null) rightTransitionServo.setDirection(
+                REVERSE_RIGHT_TRANSITION ? DcMotorSimple.Direction.REVERSE : DcMotorSimple.Direction.FORWARD);
 
         stopAll();
     }
@@ -126,7 +130,7 @@ public class StarterBotHardware {
         return device;
     }
 
-    /** Config names that weren't found, e.g. "intake, launcher". Empty when everything is there. */
+    /** Config names that weren't found, e.g. "launcher, intake". Empty when everything is there. */
     public String missing() {
         return String.join(", ", missing);
     }
@@ -162,19 +166,14 @@ public class StarterBotHardware {
         return n == 0 ? 0 : (sum / n) / DRIVE_TICKS_PER_INCH;
     }
 
-    // ---------------- Intake / feeder ----------------
-
-    /** Positive = pull in, negative = spit out. */
-    public void setIntake(double power) {
-        power = clip(power, -1, 1);
-        if (intake != null) intake.setPower(power);
-        if (leftIntakeServo != null) leftIntakeServo.setPower(power);
-        if (rightIntakeServo != null) rightIntakeServo.setPower(power);
-    }
+    // ---------------- Feeder ----------------
 
     /** Positive = feed POLLEN into the launcher, negative = back out a jam. */
     public void setFeeder(double power) {
-        if (windmillServo != null) windmillServo.setPower(clip(power, -1, 1));
+        power = clip(power, -1, 1);
+        if (feeder != null) feeder.setPower(power);
+        if (leftTransitionServo != null) leftTransitionServo.setPower(power);
+        if (rightTransitionServo != null) rightTransitionServo.setPower(power);
     }
 
     // ---------------- Launcher ----------------
@@ -210,7 +209,6 @@ public class StarterBotHardware {
 
     public void stopAll() {
         drive(0, 0);
-        setIntake(0);
         setFeeder(0);
         setLauncherPower(0);
     }

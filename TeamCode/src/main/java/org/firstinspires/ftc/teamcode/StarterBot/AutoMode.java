@@ -120,13 +120,11 @@ public class AutoMode extends LinearOpMode {
             peakRpm = Math.max(peakRpm, robot.launcherRpm());
             robot.setLauncherPower(StarterBotHardware.LAUNCHER_DEFAULT_POWER); // re-apply voltage compensation
             robot.setFeeder(1);
-            robot.setIntake(StarterBotHardware.INTAKE_SHOOT_BOOST);
             telemetry.addData("Auto", "Shooting %.1f  (%.0f RPM)", SHOOT_TIME_SEC - timer.seconds(), robot.launcherRpm());
             telemetry.update();
         }
 
         robot.setFeeder(0);
-        robot.setIntake(0);
         robot.setLauncherPower(0);
         shootResult = String.format("fed %.1f s at power %.3f, peak %.0f RPM (0 = no encoder)",
                 Math.min(timer.seconds(), SHOOT_TIME_SEC), StarterBotHardware.LAUNCHER_DEFAULT_POWER, peakRpm);

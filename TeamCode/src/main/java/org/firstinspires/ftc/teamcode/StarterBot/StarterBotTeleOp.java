@@ -34,13 +34,10 @@ import com.qualcomm.robotcore.util.ElapsedTime;
  *   Right stick X       Turn
  *   Left bumper (hold)  Slow mode for lining up with the HIVE / FLOWER
  *
- *   Right trigger       Intake POLLEN (proportional)
- *   Left trigger        Reverse intake / spit out (proportional)
- *
  *   Y                   Launcher on / off (pre-spin while driving to the HIVE)
  *   B                   Launcher off
  *   Right bumper (hold) SHOOT: turns the launcher on if needed, feeds once it has spun up
- *   X (hold)            Windmill feeder backwards to clear a jam
+ *   X (hold)            Feeder (intake motor + transition servos) backwards to clear a jam
  *
  *   Dpad up / down      Launcher power +/- 0.01   (shots long -> down, short -> up)
  *   Dpad right / left   Launcher power +/- 0.05
@@ -95,19 +92,14 @@ public class StarterBotTeleOp extends OpMode {
 
         boolean spunUp = launcherOn && launcherTimer.seconds() >= StarterBotHardware.LAUNCHER_SPINUP_SEC;
 
-        // ---------------- Intake + Feeder ----------------
-        double intakePower = Math.max(gamepad1.right_trigger, gamepad2.right_trigger)
-                - Math.max(gamepad1.left_trigger, gamepad2.left_trigger);
-
+        // ---------------- Feeder ----------------
         double feederPower = 0;
         if (gamepad1.x || gamepad2.x) {
             feederPower = -1; // unjam
         } else if (shooting && spunUp) {
             feederPower = 1;
-            intakePower += StarterBotHardware.INTAKE_SHOOT_BOOST;
         }
         robot.setFeeder(feederPower);
-        robot.setIntake(intakePower);
 
         // ---------------- Telemetry ----------------
         String missing = robot.missing();
@@ -118,7 +110,6 @@ public class StarterBotTeleOp extends OpMode {
         telemetry.addData("Launcher power (dpad)", "%.3f", launcherPower);
         telemetry.addData("Launcher speed", "%.0f RPM (0 = no encoder, that's OK)", robot.launcherRpm());
         telemetry.addData("Battery", "%.1f V", robot.batteryVoltage());
-        telemetry.addData("Intake", "%.2f", StarterBotHardware.clip(intakePower, -1, 1));
         telemetry.addData("Feeder", "%.2f", feederPower);
     }
 
