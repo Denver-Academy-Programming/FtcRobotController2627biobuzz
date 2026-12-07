@@ -54,6 +54,9 @@ public class StarterBotTeleOp extends OpMode {
     private final ElapsedTime launcherTimer = new ElapsedTime(); // time since the launcher was turned on
     private boolean launcherOn = false;
     private boolean intakeOn = false;
+
+    private double big_boy_necter = 0.5;
+    private double little_girl_pollen = 0.6;
     private double launcherPower = StarterBotHardware.LAUNCHER_DEFAULT_POWER;
 
     @Override
@@ -77,6 +80,10 @@ public class StarterBotTeleOp extends OpMode {
         if (gamepad1.dpadDownWasPressed() || gamepad2.dpadDownWasPressed()) launcherPower -= step;
         if (gamepad1.dpadRightWasPressed() || gamepad2.dpadRightWasPressed()) launcherPower += 5 * step;
         if (gamepad1.dpadLeftWasPressed() || gamepad2.dpadLeftWasPressed()) launcherPower -= 5 * step;
+
+        if (gamepad1.a || gamepad2.a) launcherPower = big_boy_necter;
+        if (gamepad1.b || gamepad2.b) launcherPower = little_girl_pollen;
+
         launcherPower = StarterBotHardware.clip(launcherPower, 0, StarterBotHardware.LAUNCHER_MAX_POWER);
 
         // ---------------- Drive ----------------
@@ -86,25 +93,24 @@ public class StarterBotTeleOp extends OpMode {
         robot.drive(forward * scale, turn * scale);
 
         // ---------------- Launcher ----------------
-        boolean shooting = gamepad1.right_bumper || gamepad2.right_bumper;
         if (gamepad1.yWasPressed() || gamepad2.yWasPressed()) setLauncher(!launcherOn);
-        if (gamepad1.b || gamepad2.b) setLauncher(false);
-        if (shooting && !launcherOn) setLauncher(true); // stays on after you let go so the next shot is quick
         robot.setLauncherPower(launcherOn ? launcherPower : 0);
 
         boolean spunUp = launcherOn && launcherTimer.seconds() >= StarterBotHardware.LAUNCHER_SPINUP_SEC;
 
         // ---------------- Intake (independent of the transition) ----------------
-        boolean unjam = gamepad1.x || gamepad2.x;
-        if (gamepad1.aWasPressed() || gamepad2.aWasPressed()) intakeOn = !intakeOn;
-        double intakePower = unjam ? -1 : (intakeOn ? StarterBotHardware.INTAKE_POWER : 0);
+        boolean intake_in = gamepad1.right_trigger_pressed || gamepad2.right_trigger_pressed;
+        boolean intake_out = gamepad1.left_trigger_pressed || gamepad2.left_trigger_pressed;
+        double intakePower = intake_in ? -StarterBotHardware.INTAKE_POWER : (intake_out ? StarterBotHardware.INTAKE_POWER : 0);
         robot.setIntake(intakePower);
 
         // ---------------- Transition ----------------
         double transitionPower = 0;
-        if (unjam) {
+        boolean trans_servo_girl_in = gamepad1.right_bumper || gamepad2.right_bumper;
+        boolean trans_servo_boy_out = gamepad1.left_bumper || gamepad2.left_bumper;
+        if (trans_servo_girl_in) {
             transitionPower = -1;
-        } else if (shooting && spunUp) {
+        } else if (trans_servo_boy_out) {
             transitionPower = 1;
         }
         robot.setTransition(transitionPower);
@@ -113,8 +119,7 @@ public class StarterBotTeleOp extends OpMode {
         String missing = robot.missing();
         if (!missing.isEmpty()) telemetry.addData("MISSING (check config names)", missing);
         telemetry.addData("Drive", gamepad1.left_bumper ? "SLOW" : "normal");
-        telemetry.addData("Launcher", "%s  %s", launcherOn ? "ON" : "off",
-                shooting ? (spunUp ? "FIRING" : "spinning up...") : (spunUp ? "READY" : ""));
+        telemetry.addData("Launcher", "%s  %s", launcherOn ? "ON" : "off", spunUp ? "READY" : "");
         telemetry.addData("Launcher power (dpad)", "%.3f", launcherPower);
         telemetry.addData("Launcher speed", "%.0f RPM (0 = no encoder, that's OK)", robot.launcherRpm());
         telemetry.addData("Battery", "%.1f V", robot.batteryVoltage());
