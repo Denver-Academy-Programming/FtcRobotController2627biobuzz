@@ -1,0 +1,1183 @@
+<title>BIOBUZZ Driver Sim</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE occasion: a practice game for student drive teams, with match-day scoreboard energy
+   IDEA the real BIOBUZZ field at an event: arena lights, match clock, alliance colours, driver station view
+   PICTURE the live 3D field fills the screen; HUD sits on top of it like an event broadcast
+   COLOUR arena near-black #0e1013, honey #f5b800 (POLLEN), alliance red #e5383b and blue #2f7bff
+   TYPE Barlow Condensed 700/800 for clock, scores and labels; Barlow for text
+   LAYOUT canvas full-bleed; scoreboard top centre; one card per driver in the bottom corners; menu panel over the live field, stacks on a phone */
+:root{color-scheme:dark;--bg:#0e1013;--panel:rgba(15,17,21,.88);--panel2:rgba(255,255,255,.05);--line:rgba(255,255,255,.12);--ink:#f3f1ea;--mute:#a7abb3;--honey:#f5b800;--red:#e5383b;--blue:#2f7bff}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.45 Barlow,system-ui,sans-serif;overflow:hidden;-webkit-user-select:none;user-select:none}
+#gl{position:fixed;inset:0;width:100%;height:100%;display:block}
+.cond{font-family:'Barlow Condensed',Barlow,sans-serif}
+button{font:inherit;color:inherit;cursor:pointer}
+/* scoreboard */
+#board{position:fixed;top:calc(10px + env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);width:min(560px,calc(100vw - 32px));background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden;font-family:'Barlow Condensed',sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.35)}
+.side{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 16px}
+.side.red{background:linear-gradient(90deg,#c8282c,#e5383b)}
+.side.blue{background:linear-gradient(90deg,#2f7bff,#1f5ed6)}
+.side b{font-size:clamp(30px,5vw,46px);font-weight:800;line-height:1;font-variant-numeric:tabular-nums}
+.side span{font-size:13px;font-weight:700;opacity:.9}
+.side small{display:block;font-size:12px;font-weight:600;opacity:.85}
+.clock{padding:6px 18px;text-align:center;min-width:120px}
+#clock{font-size:clamp(30px,5vw,42px);font-weight:800;line-height:1;font-variant-numeric:tabular-nums}
+#period{font-size:13px;font-weight:700;color:var(--honey)}
+#sub{font-size:12px;color:var(--mute);white-space:nowrap}
+/* toasts */
+#toasts{position:fixed;top:calc(92px + env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:6px;pointer-events:none;width:min(520px,calc(100vw - 32px))}
+.toast{background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--honey);padding:6px 14px;border-radius:8px;font:600 15px 'Barlow Condensed',sans-serif;animation:pop .25s ease-out}
+.toast.r{border-left-color:var(--red)}.toast.b{border-left-color:var(--blue)}
+@keyframes pop{from{transform:translateY(-6px);opacity:0}to{transform:none;opacity:1}}
+/* player cards */
+.pcard{position:fixed;bottom:calc(14px + env(safe-area-inset-bottom,0px));width:min(270px,calc(50vw - 24px));background:var(--panel);border:1px solid var(--line);border-top:4px solid var(--red);border-radius:10px;padding:10px 12px;font-size:13px}
+.pcard.b{border-top-color:var(--blue)}
+.pcard.p0{left:max(16px,env(safe-area-inset-left,0px))}.pcard.p1{right:max(16px,env(safe-area-inset-right,0px))}
+.ph{display:flex;align-items:baseline;justify-content:space-between;gap:8px;font:700 17px 'Barlow Condensed',sans-serif;margin-bottom:6px}
+.ph em{font:500 12px Barlow,sans-serif;color:var(--mute);font-style:normal}
+.pips{display:flex;gap:5px;margin-bottom:6px}
+.pip{width:15px;height:15px;border-radius:50%;border:1.5px solid rgba(255,255,255,.3)}
+.pip.pollen{background:#f5c400;border-color:#f5c400}.pip.red{background:#d8262b;border-color:#ff8a8d}.pip.blue{background:#1e5ed8;border-color:#8ab4ff}
+.row{display:flex;justify-content:space-between;gap:10px;padding:1px 0}
+.row span{color:var(--mute)}.row b{font-weight:600;text-align:right;white-space:nowrap}
+.bar{height:5px;background:rgba(255,255,255,.1);border-radius:3px;margin:3px 0 5px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--honey);width:0}
+.bar i.ok{background:#3ddc84}
+.warn{color:#ffb4a8}.good{color:#9ff0c0}
+#hint{position:fixed;bottom:calc(14px + env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);font-size:12px;color:var(--mute);background:var(--panel);padding:4px 10px;border-radius:6px;white-space:nowrap}
+#cd{position:fixed;inset:0;display:grid;place-items:center;pointer-events:none;font:800 min(28vw,220px)/1 'Barlow Condensed',sans-serif;color:var(--honey);text-shadow:0 8px 40px rgba(0,0,0,.6)}
+#split{position:fixed;top:0;bottom:0;left:50%;width:2px;background:rgba(0,0,0,.7)}
+/* screens */
+.screen{position:fixed;inset:0;overflow:auto;background:radial-gradient(ellipse at center,rgba(14,16,19,.55),rgba(14,16,19,.92));padding-block:max(24px,env(safe-area-inset-top,0px));padding-left:max(4vw,16px,env(safe-area-inset-left,0px));padding-right:max(4vw,16px,env(safe-area-inset-right,0px));display:flex;align-items:flex-start;justify-content:center}
+.panel{width:100%;max-width:1080px;margin:auto 0;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:clamp(18px,3vw,32px)}
+.top{display:flex;align-items:center;gap:18px;margin-bottom:18px;flex-wrap:wrap}
+.hex{width:58px;height:64px;flex:none}
+h1{font:800 clamp(34px,5vw,50px)/1.02 'Barlow Condensed',sans-serif;letter-spacing:-.01em;margin:0}
+h1 span{color:var(--honey)}
+.lede{margin:4px 0 0;color:var(--mute);max-width:60ch}
+.cols{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,.95fr);gap:28px}
+@media(max-width:860px){.cols{grid-template-columns:minmax(0,1fr)}}
+h2{font:700 20px 'Barlow Condensed',sans-serif;margin:16px 0 8px}
+h2:first-child{margin-top:0}
+.seg{display:flex;flex-wrap:wrap;gap:6px}
+.seg button{min-height:40px;padding:6px 14px;border-radius:999px;border:1px solid var(--line);background:var(--panel2);font-weight:600}
+.seg button:hover{border-color:rgba(255,255,255,.35)}
+.seg button.on{background:var(--honey);color:#16130a;border-color:var(--honey)}
+.seg button.on.r{background:var(--red);border-color:var(--red);color:#fff}
+.seg button.on.b{background:var(--blue);border-color:var(--blue);color:#fff}
+.seg button:focus-visible,.big:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.pl{border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:10px;background:var(--panel2)}
+.pl .lab{display:flex;justify-content:space-between;font:700 17px 'Barlow Condensed',sans-serif;margin-bottom:8px}
+.pl .lab em{font:500 12px Barlow,sans-serif;color:var(--mute);font-style:normal}
+.pl .seg{margin-bottom:8px}
+.chk{display:flex;align-items:center;gap:8px;padding:4px 0}
+.chk input{width:18px;height:18px;accent-color:var(--honey)}
+.big{display:inline-flex;align-items:center;justify-content:center;min-height:52px;padding:0 30px;border-radius:12px;border:0;background:var(--honey);color:#16130a;font:800 22px 'Barlow Condensed',sans-serif;margin-top:14px}
+.big.ghost{background:transparent;border:1px solid var(--line);color:var(--ink);font-size:18px;margin-left:8px}
+.keys{width:100%;border-collapse:collapse;font-size:13px}
+.keys th{text-align:left;font:700 14px 'Barlow Condensed',sans-serif;color:var(--mute);padding:4px 6px;border-bottom:1px solid var(--line)}
+.keys td{padding:4px 6px;border-bottom:1px solid rgba(255,255,255,.06);vertical-align:top}
+.keys td:first-child{color:var(--mute)}
+kbd{display:inline-block;min-width:20px;padding:1px 5px;border:1px solid rgba(255,255,255,.25);border-bottom-width:2px;border-radius:4px;font:600 12px Barlow,sans-serif;text-align:center;margin:1px 0}
+.scroll{overflow-x:auto}
+.note{font-size:12.5px;color:var(--mute);margin-top:10px}
+.res{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.res th,.res td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:right}
+.res th:first-child,.res td:first-child{text-align:left}
+.res .tot td{font:800 26px 'Barlow Condensed',sans-serif;border-bottom:0}
+.res .rc{color:#ff8a8d}.res .bc{color:#8ab4ff}
+.winner{font:800 clamp(30px,5vw,44px)/1.05 'Barlow Condensed',sans-serif;margin:0 0 4px}
+.mobile{display:none}
+@media(max-width:600px){.mobile{display:block;color:#ffcf6b;font-size:13px;margin-top:6px}.pcard{font-size:12px;padding:8px}#hint{display:none}}
+</style>
+
+<canvas id="gl"></canvas>
+<div id="split" hidden></div>
+
+<div id="hud" hidden>
+  <div id="board">
+    <div class="side red"><span>RED<small id="tR">0 tips</small></span><b id="sR">0</b></div>
+    <div class="clock"><div id="period">AUTO</div><div id="clock">0:30</div><div id="sub">FLOWERS LOCKED</div></div>
+    <div class="side blue"><b id="sB">0</b><span style="text-align:right">BLUE<small id="tB">0 tips</small></span></div>
+  </div>
+  <div id="toasts"></div>
+  <div id="cards"></div>
+  <div id="hint">Esc pause · P1 camera <kbd>V</kbd> · P2 camera <kbd>M</kbd></div>
+</div>
+<div id="cd" hidden></div>
+
+<div id="menu" class="screen">
+  <div class="panel">
+    <div class="top">
+      <svg class="hex" viewBox="0 0 58 64" aria-hidden="true"><path d="M29 2 55 17v30L29 62 3 47V17z" fill="#f5b800"/><path d="M29 14 45 23v18L29 50 13 41V23z" fill="#16130a"/><circle cx="29" cy="32" r="7" fill="#f5b800"/></svg>
+      <div>
+        <h1>BIOBUZZ <span>Driver Sim</span></h1>
+        <p class="lede">Drive the team's StarterBot and FullBot on a to-scale 2026–27 field. Same controls as the real TeleOps, full match timing and scoring. One or two drivers on a keyboard, or plug in gamepads.</p>
+        <p class="mobile">This sim needs a keyboard or gamepad. Open it on a laptop.</p>
+      </div>
+    </div>
+    <div class="cols">
+      <section>
+        <h2>Mode</h2>
+        <div class="seg" data-k="mode">
+          <button data-v="match">Full match 2:30</button>
+          <button data-v="teleop">TeleOp only 2:00</button>
+          <button data-v="practice">Free practice</button>
+        </div>
+        <h2>Drivers</h2>
+        <div class="pl" id="pl0"></div>
+        <div class="pl" id="pl1"></div>
+        <h2>Training aids</h2>
+        <label class="chk"><input type="checkbox" id="aDist" checked> Show distance to the CELL and which side to shoot from</label>
+        <label class="chk"><input type="checkbox" id="aTraj"> Show the predicted shot path</label>
+        <label class="chk"><input type="checkbox" id="aSound" checked> Sound (match cues)</label>
+        <div><button class="big" id="go">Start</button></div>
+      </section>
+      <section>
+        <h2>Controls</h2>
+        <div class="scroll"><table class="keys" id="keytable"></table></div>
+        <p class="note">Gamepads use the real TeleOp layout: left stick drive, right stick turn, RB shoot, Y pre-spin, B off, LB slow. StarterBot: X unjam, dpad launcher power. FullBot: A aim, RT intake, LT spit, X field-centric, Back reset heading. Start pauses, left stick click changes camera.</p>
+        <p class="note">Field built from Competition Manual Section 9 and Figure 10-2. FLOWER middle-ring height, wall height and the HIVE tip weight (about 3 POLLEN on top of the 3 starting NECTAR) are estimates. Robot speeds come from the 312 RPM drive and 6000 RPM launcher in the team code.</p>
+      </section>
+    </div>
+  </div>
+</div>
+
+<div id="pause" class="screen" hidden>
+  <div class="panel" style="max-width:720px">
+    <h1>Paused</h1>
+    <p class="lede">Press Esc or Start to keep driving.</p>
+    <div><button class="big" id="resume">Resume</button><button class="big ghost" id="restart">Restart</button><button class="big ghost" id="tomenu">Main menu</button></div>
+    <h2>Controls</h2>
+    <div class="scroll"><table class="keys" id="keytable2"></table></div>
+  </div>
+</div>
+
+<div id="results" class="screen" hidden>
+  <div class="panel" style="max-width:760px">
+    <p class="winner" id="winner">Red wins</p>
+    <p class="lede" id="resNote"></p>
+    <div class="scroll"><table class="res" id="resTable"></table></div>
+    <div id="resStats"></div>
+    <div><button class="big" id="again">Play again</button><button class="big ghost" id="resMenu">Main menu</button></div>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(() => {
+'use strict';
+const $ = s => document.querySelector(s);
+const D2R = Math.PI / 180;
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+const wrap = a => { while (a > Math.PI) a -= 2 * Math.PI; while (a <= -Math.PI) a += 2 * Math.PI; return a; };
+const gauss = () => { let u = 0; while (!u) u = Math.random(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * Math.random()); };
+const fmt = s => { s = Math.max(0, Math.ceil(s)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+
+/* ================= FIELD FACTS (inches, seconds) =================
+   World axes: x toward the BLUE alliance wall, y up, z toward the AUDIENCE. Field centre is (0,0,0).
+   Sources: 2026-27 Competition Manual Section 9 + Figure 10-2. "est" = estimate. */
+const G = 386.088, HALF = 72, WALL_H = 12.3 /* est (AndyMark perimeter) */;
+const RHO = 1.204 / 61023.744, CD = 0.47;
+const PIVOT_Y = 43.95, HIVE_X = 12.75, TILT = 30 * D2R;           // Fig 9-9: 30 deg tilt, 25.5 in centre to centre
+const CELL_OUT = 21.46, CELL_YC = 5.54;                             // Fig 9-10: 42.91 in overall, 12.04 in deep; opening 53.5-65.6 in
+const FRAME_X = 24.73, FRAME_Z = 19.48;                             // 9.6.1: 49.46 wide x 38.95 deep
+const FLOWER_TOP = 21.5, FLOWER_MID = 10 /* est */, FLOWER_HOLE = 2, FLOWER_COL = 2.6, FLOWER_INSET = 4.5 /* est */;
+const TIP_MASS = 0.2 /* est: 3 NECTAR + 3 POLLEN tips the starting HIVE */;
+const AUTO_T = 30, TRANS_T = 8, TELE_T = 120, SETTLE_T = 3;
+const KIND = { pollen: { r: 1.4, m: 0.026, c: 0xf5c400 }, red: { r: 1.8, m: 0.042, c: 0xd8262b }, blue: { r: 1.8, m: 0.042, c: 0x1e5ed8 } };
+const LZ = [{ x0: -72, x1: -61, z0: -47.5, z1: -24.5 }, { x0: 61, x1: 72, z0: 24.5, z1: 47.5 }];
+const GARDEN = [{ x0: -72, x1: -49, z0: 70, z1: 72 }, { x0: 49, x1: 72, z0: -72, z1: -70 }];
+const FLOWER_POS = [
+  { x: -24, z: -72 + FLOWER_INSET, nx: 0, nz: 1 }, { x: 72 - FLOWER_INSET, z: -24, nx: -1, nz: 0 },
+  { x: -72 + FLOWER_INSET, z: 24, nx: 1, nz: 0 }, { x: 24, z: 72 - FLOWER_INSET, nx: 0, nz: -1 }];
+const ANAME = ['RED', 'BLUE'];
+// Red start poses (heading 0 = facing the far wall, clockwise positive). Blue = rotated 180 degrees.
+const STARTS = [
+  { name: 'In line with HIVE', x: -12.75, z: 63, h: 0 },
+  { name: 'Alliance wall', x: -63, z: 0, h: Math.PI / 2 },
+  { name: 'Back wall', x: -48, z: -63, h: Math.PI }];
+const startPose = (al, i) => { const s = STARTS[i]; return al === 0 ? { x: s.x, z: s.z, h: s.h } : { x: -s.x, z: -s.z, h: wrap(s.h + Math.PI) }; };
+
+/* ================= ROBOTS (from the team code) ================= */
+const BOT = {
+  starter: { name: 'StarterBot', L: 18, W: 17, H: 11, vmax: 58, wmax: 4.2, acc: 150, mec: false, exitH: 12, launchF: 6 },
+  full: { name: 'FullBot', L: 18, W: 18, H: 13, vmax: 62, wmax: 3.8, acc: 170, mec: true, exitH: 14, launchF: -5 }
+};
+const LAUNCH_DEG = 50, FLY_EFF = 0.5, FLY_MAX = 2600, STARTER_DEFAULT = 0.145, STARTER_STEP = 0.005, SPINUP = 1.0;
+const tpsToSpeed = t => t / 28 * Math.PI * 4 * FLY_EFF;
+const speedToTps = v => v / (Math.PI * 4 * FLY_EFF) * 28;
+const VMAX_FULL = tpsToSpeed(FLY_MAX);
+const K_POLLEN = RHO * CD * Math.PI * 1.4 * 1.4 / (2 * 0.026);
+let STARTER_GAIN = 2000;
+const STARTER_SWEET_IN = 64; // launcher-to-CELL distance where the default power scores (about 2.7 tiles)
+
+/* ================= CONFIG / STATE ================= */
+const cfg = { mode: 'match', players: [{ bot: 'full', al: 0, start: 0 }, { bot: 'off', al: 1, start: 0 }], aDist: true, aTraj: false, sound: true };
+const match = { state: 'menu', t: 0, paused: false, fouls: [0, 0], leave: [0, 0], autoPark: [0, 0], park: [0, 0], flowerOpen: false, cue: {}, settle: 0 };
+let balls = [], robots = [], hives = [], flowers = [], queueN = [[], []];
+const keys = new Set();
+
+/* ================= RENDERER / SCENE ================= */
+const canvas = $('#gl');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x101318);
+scene.fog = new THREE.Fog(0x101318, 320, 950);
+scene.add(new THREE.HemisphereLight(0xe8eeff, 0x3a3528, 0.78));
+const sun = new THREE.DirectionalLight(0xffffff, 0.85);
+sun.position.set(70, 230, 110); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -115, right: 115, top: 115, bottom: -115, near: 50, far: 520 });
+sun.shadow.bias = -0.0006; scene.add(sun);
+const fillL = new THREE.DirectionalLight(0xfff0d6, 0.28); fillL.position.set(-120, 140, -90); scene.add(fillL);
+
+const M = (c, o) => new THREE.MeshStandardMaterial(Object.assign({ color: c, roughness: 0.7, metalness: 0.08 }, o || {}));
+function canvasTex(w, h, draw) { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h); const t = new THREE.CanvasTexture(c); t.anisotropy = 4; return t; }
+const mecTex = canvasTex(128, 64, (g, w, h) => { g.fillStyle = '#2b2d31'; g.fillRect(0, 0, w, h); g.strokeStyle = '#c9ced6'; g.lineWidth = 6; for (let i = -4; i < 12; i++) { g.beginPath(); g.moveTo(i * 16, 0); g.lineTo(i * 16 + 32, h); g.stroke(); } });
+const MAT = {
+  alu: M(0xb8bec6, { metalness: 0.55, roughness: 0.35 }), dark: M(0x25282d, { roughness: 0.6 }),
+  red: M(0xd7262d, { roughness: 0.5 }), blue: M(0x2261d8, { roughness: 0.5 }), tire: M(0x18181a, { roughness: 0.9 }),
+  orange: M(0xff7a1a, { roughness: 0.5 }), green: M(0x37c46a, { roughness: 0.6 }), honey: M(0xf5b800, { roughness: 0.45 }),
+  honeyDS: M(0xf5b800, { roughness: 0.45, side: THREE.DoubleSide }), white: M(0xf4f4f2, { roughness: 0.45 }), stem: M(0x2f9e44, { roughness: 0.6 }),
+  poly: M(0xdfe9f5, { transparent: true, opacity: 0.28, roughness: 0.1, depthWrite: false }),
+  wall: M(0xcfe0ff, { transparent: true, opacity: 0.13, roughness: 0.1, metalness: 0, depthWrite: false, side: THREE.DoubleSide }),
+  mecanum: M(0xffffff, { map: mecTex, roughness: 0.7 }), venue: M(0x22252a, { roughness: 0.95 }),
+  tapeR: M(0xd0262b, { roughness: 0.8 }), tapeB: M(0x2563d6, { roughness: 0.8 }), table: M(0x3a3d43, { roughness: 0.8 })
+};
+const GEO = {};
+for (const k in KIND) { GEO[k] = new THREE.SphereGeometry(KIND[k].r, 22, 16); MAT['b_' + k] = M(KIND[k].c, { roughness: 0.55 }); }
+GEO.pip = new THREE.SphereGeometry(1.4, 14, 10);
+
+function box(w, h, d, mat, x, y, z, parent) { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; (parent || scene).add(m); return m; }
+function rod(a, b, r, mat, parent) {
+  const A = new THREE.Vector3(a[0], a[1], a[2]), B = new THREE.Vector3(b[0], b[1], b[2]);
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, A.distanceTo(B), 10), mat);
+  m.position.copy(A).add(B).multiplyScalar(0.5); m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), B.clone().sub(A).normalize());
+  m.castShadow = true; (parent || scene).add(m); return m;
+}
+
+/* ---------- field floor with tiles + tape ---------- */
+const fieldTex = canvasTex(2048, 2048, (g, N) => {
+  const s = N / 144, X = x => (x + 72) * s, Z = z => (z + 72) * s;
+  for (let i = 0; i < 6; i++) for (let j = 0; j < 6; j++) { const v = 92 + ((i * 7 + j * 13) % 5) * 3; g.fillStyle = `rgb(${v},${v + 2},${v + 6})`; g.fillRect(i * 24 * s, j * 24 * s, 24 * s, 24 * s); }
+  for (let n = 0; n < 30000; n++) { const v = Math.random() * 50 + 60; g.fillStyle = `rgba(${v},${v},${v + 4},.22)`; g.fillRect(Math.random() * N, Math.random() * N, 2, 2); }
+  g.strokeStyle = 'rgba(38,40,44,.85)'; g.lineWidth = 3;
+  for (let i = 1; i < 6; i++) {
+    const p = i * 24 * s; g.beginPath();
+    for (let t = 0; t <= 144; t += 3) { const o = (Math.floor(t / 3) % 2 ? 1 : -1) * 0.5 * s; if (t === 0) g.moveTo(p + o, 0); g.lineTo(p + o, t * s); }
+    g.stroke(); g.beginPath();
+    for (let t = 0; t <= 144; t += 3) { const o = (Math.floor(t / 3) % 2 ? 1 : -1) * 0.5 * s; if (t === 0) g.moveTo(0, p + o); g.lineTo(t * s, p + o); }
+    g.stroke();
+  }
+  const tape = (col, x0, z0, x1, z1) => { g.fillStyle = col; g.fillRect(X(x0), Z(z0), (x1 - x0) * s, (z1 - z0) * s); };
+  const R = '#d22a2f', B = '#2a66e0';
+  tape(R, -63, -47.5, -61, -24.5); tape(R, -72, -47.5, -61, -45.5); tape(R, -72, -26.5, -61, -24.5);
+  tape(B, 61, 24.5, 63, 47.5); tape(B, 61, 24.5, 72, 26.5); tape(B, 61, 45.5, 72, 47.5);
+  tape(R, GARDEN[0].x0, GARDEN[0].z0, GARDEN[0].x1, GARDEN[0].z1); tape(B, GARDEN[1].x0, GARDEN[1].z0, GARDEN[1].x1, GARDEN[1].z1);
+});
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(144, 144), M(0xffffff, { map: fieldTex, roughness: 0.92 }));
+floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
+const venue = new THREE.Mesh(new THREE.PlaneGeometry(1600, 1600), MAT.venue); venue.rotation.x = -Math.PI / 2; venue.position.y = -0.6; venue.receiveShadow = true; scene.add(venue);
+
+/* perimeter */
+for (let side = 0; side < 4; side++) {
+  const g = new THREE.Group(); g.rotation.y = side * Math.PI / 2; scene.add(g);
+  const p = new THREE.Mesh(new THREE.PlaneGeometry(144, WALL_H - 2), MAT.wall); p.position.set(0, WALL_H / 2 + 0.5, -72.4); g.add(p);
+  box(146.8, 1.2, 1.4, MAT.alu, 0, WALL_H, -72.7, g); box(146.8, 1.6, 1.6, MAT.alu, 0, 0.8, -72.8, g);
+  for (let i = 0; i <= 6; i++) box(1.4, WALL_H, 1.4, MAT.alu, -72 + i * 24, WALL_H / 2, -72.7, g);
+}
+/* alliance areas, driver tables, nectar trays */
+for (const al of [0, 1]) {
+  const sx = al ? 1 : -1, tm = al ? MAT.tapeB : MAT.tapeR;
+  box(2, 0.1, 97, tm, sx * (72 + 54), -0.5, 0); box(54, 0.1, 2, tm, sx * (72 + 27), -0.5, -48.5); box(54, 0.1, 2, tm, sx * (72 + 27), -0.5, 48.5);
+  box(14, 28, 40, MAT.table, sx * 86, 13.4, -26); box(14, 28, 40, MAT.table, sx * 86, 13.4, 26);
+  box(10, 1, 7, MAT.dark, sx * 86, 28, -26); box(10, 1, 7, MAT.dark, sx * 86, 28, 26);
+}
+
+/* HIVE frame */
+const logoTex = canvasTex(512, 512, (g, w, h) => {
+  g.fillStyle = '#f5d24a'; g.fillRect(0, 0, w, h);
+  g.fillStyle = '#16130a'; for (let i = 0; i < 9; i++) for (let j = 0; j < 9; j++) { if ((i + j) % 3) continue; const x = i * 60 + (j % 2) * 30, y = j * 52; g.beginPath(); for (let k = 0; k < 6; k++) { const a = k * Math.PI / 3; g.lineTo(x + 14 * Math.cos(a), y + 14 * Math.sin(a)); } g.globalAlpha = .12; g.fill(); g.globalAlpha = 1; }
+  g.font = '800 92px Barlow Condensed, Arial Narrow, sans-serif'; g.textAlign = 'center'; g.fillText('BIOBUZZ', w / 2, h * 0.78);
+});
+for (const sx of [-FRAME_X, FRAME_X]) {
+  rod([sx, 0, -FRAME_Z], [sx, 44, 0], 0.7, MAT.alu); rod([sx, 0, FRAME_Z], [sx, 44, 0], 0.7, MAT.alu); rod([sx, 0.7, -FRAME_Z], [sx, 0.7, FRAME_Z], 0.6, MAT.alu);
+  const sh = new THREE.Shape(); sh.moveTo(-15, 4); sh.lineTo(15, 4); sh.lineTo(0, 34); sh.lineTo(-15, 4);
+  const sg = new THREE.ShapeGeometry(sh); const pos = sg.attributes.position, uv = sg.attributes.uv;
+  for (let i = 0; i < pos.count; i++) uv.setXY(i, (pos.getX(i) + 15) / 30, (pos.getY(i) - 4) / 30);
+  const lm = M(0xffffff, { map: logoTex, roughness: 0.6 });
+  for (const s of [1, -1]) { const pm = new THREE.Mesh(sg, lm); pm.rotation.y = s * Math.PI / 2; pm.position.x = sx + s * 0.05; pm.castShadow = true; scene.add(pm); }
+}
+rod([-FRAME_X, 44, 0], [FRAME_X, 44, 0], 0.8, MAT.alu);
+
+/* tag cluster texture (decorative) */
+const tagTex = canvasTex(520, 144, (g, w, h) => {
+  g.fillStyle = '#fff'; g.fillRect(0, 0, w, h);
+  for (let t = 0; t < 4; t++) { const x0 = 14 + t * 126, y0 = 14; g.fillStyle = '#000'; g.fillRect(x0, y0, 116, 116); g.fillStyle = '#fff';
+    for (let i = 0; i < 6; i++) for (let j = 0; j < 6; j++) if (Math.random() > 0.5) g.fillRect(x0 + 16 + i * 14, y0 + 16 + j * 14, 14, 14); }
+});
+const tagMat = M(0xffffff, { map: tagTex, roughness: 0.5 });
+
+function buildCell(cg, am, panelMat) {
+  const add = (geo, x, y, z, rx, ry) => { const m = new THREE.Mesh(geo, panelMat); m.position.set(x, y, z); m.rotation.set(rx || 0, ry || 0, 0); cg.add(m); };
+  add(new THREE.PlaneGeometry(20, 14), 0, 0, -12);
+  add(new THREE.PlaneGeometry(20, 12), 0, -7, -6, -Math.PI / 2);
+  add(new THREE.PlaneGeometry(20, 12), 0, 7, -6, Math.PI / 2);
+  add(new THREE.PlaneGeometry(12, 14), 10, 0, -6, 0, -Math.PI / 2);
+  add(new THREE.PlaneGeometry(12, 14), -10, 0, -6, 0, Math.PI / 2);
+  for (const z of [0, -12]) { box(20.8, 0.8, 0.8, am, 0, 7, z, cg); box(20.8, 0.8, 0.8, am, 0, -7, z, cg); box(0.8, 14.8, 0.8, am, 10, 0, z, cg); box(0.8, 14.8, 0.8, am, -10, 0, z, cg); }
+  for (const x of [10, -10]) for (const y of [7, -7]) box(0.6, 0.6, 12, am, x, y, -6, cg);
+  const t = new THREE.Mesh(new THREE.PlaneGeometry(13, 3.6), tagMat); t.position.set(0, -7.15, -6); t.rotation.x = Math.PI / 2; cg.add(t);
+}
+function buildHive(al) {
+  const g = new THREE.Group(); g.position.set(al ? HIVE_X : -HIVE_X, PIVOT_Y, 0); scene.add(g);
+  const am = al ? MAT.blue : MAT.red;
+  box(2.2, 1.4, 43, MAT.alu, 0, -1.3, 0, g);
+  const hub = new THREE.Mesh(new THREE.CylinderGeometry(1.3, 1.3, 3, 14), MAT.dark); hub.rotation.z = Math.PI / 2; g.add(hub);
+  const panels = [], cg = [];
+  for (let c = 0; c < 2; c++) {
+    const grp = new THREE.Group(); grp.position.set(0, CELL_YC, c ? -CELL_OUT : CELL_OUT); if (c) grp.rotation.y = Math.PI; g.add(grp);
+    const pm = M(0xeef3f8, { transparent: true, opacity: 0.34, roughness: 0.15, side: THREE.DoubleSide, depthWrite: false, emissive: al ? 0x2f7bff : 0xe5383b, emissiveIntensity: 0 });
+    buildCell(grp, am, pm); panels.push(pm); cg.push(grp);
+    box(1.6, 3, 1.6, MAT.alu, 0, -8.6, -6, grp);
+  }
+  const s = al ? -1 : 1;
+  return { alliance: al, x: g.position.x, group: g, cg, panels, s, upIdx: s > 0 ? 0 : 1, ang: -TILT * s, anim: false, animT: 0, fromAng: 0, toAng: 0, released: true, oldUp: 0,
+    cells: [[], []], inv: [new THREE.Matrix4(), new THREE.Matrix4()], tips: { auto: 0, tele: 0 }, aim: new THREE.Vector3(), open: new THREE.Vector3(), nz: 1 };
+}
+const tmpV = new THREE.Vector3(), tmpL = new THREE.Vector3(), tmpP = new THREE.Vector3(), tmpN = new THREE.Vector3();
+function setHiveMatrix(hv) {
+  hv.group.rotation.x = hv.ang; hv.group.updateMatrixWorld(true);
+  for (let c = 0; c < 2; c++) hv.inv[c].copy(hv.cg[c].matrixWorld).invert();
+  const mw = hv.cg[hv.upIdx].matrixWorld;
+  hv.aim.set(0, 0, -3).applyMatrix4(mw); hv.open.set(0, 0, 0).applyMatrix4(mw);
+  hv.nz = tmpN.set(0, 0, 1).transformDirection(mw).z >= 0 ? 1 : -1;
+}
+
+/* FLOWERS */
+function buildFlower(fp) {
+  const g = new THREE.Group(); g.position.set(fp.x, 0, fp.z); g.rotation.y = Math.atan2(fp.nx, fp.nz); scene.add(g);
+  const ring = (r, t, y, mat) => { const m = new THREE.Mesh(new THREE.TorusGeometry(r, t, 10, 28), mat); m.rotation.x = Math.PI / 2; m.position.y = y; m.castShadow = true; g.add(m); };
+  ring(2.35, 0.38, FLOWER_TOP, MAT.honey); ring(2.35, 0.32, FLOWER_MID, MAT.white); ring(1.75, 0.32, 0.35, MAT.white);
+  for (let i = 0; i < 4; i++) { const a = Math.PI / 4 + i * Math.PI / 2; rod([Math.cos(a) * 2.6, FLOWER_MID, Math.sin(a) * 2.6], [Math.cos(a) * 2.6, FLOWER_TOP, Math.sin(a) * 2.6], 0.28, MAT.white, g); }
+  const bs = new THREE.Mesh(new THREE.CylinderGeometry(2.8, 2.8, 1.25, 20, 1, true, Math.PI / 2, Math.PI), MAT.honeyDS); bs.position.y = FLOWER_TOP + 0.8; g.add(bs);
+  box(1, FLOWER_MID, 1, MAT.stem, 0, FLOWER_MID / 2, -3, g);
+  box(1, 1.2, FLOWER_INSET - 2.6, MAT.stem, 0, FLOWER_TOP - 0.8, -(2.6 + (FLOWER_INSET - 2.6) / 2), g);
+  box(1, 1.2, FLOWER_INSET - 2.6, MAT.stem, 0, FLOWER_MID, -(2.6 + (FLOWER_INSET - 2.6) / 2), g);
+  for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3; if (Math.cos(a) < -0.3) continue; const p = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 8), MAT.honey);
+    p.scale.set(1.7, 0.22, 0.9); p.position.set(Math.sin(a) * 3.9, FLOWER_TOP - 0.2, Math.cos(a) * 3.9); p.rotation.y = a + Math.PI / 2; g.add(p); }
+  // footprint robots collide with: from the wall out to the front of the column
+  const f = Object.assign({ stack: [], group: g }, fp);
+  const ex = 3.2, wallX = fp.x - fp.nx * FLOWER_INSET, wallZ = fp.z - fp.nz * FLOWER_INSET, frontX = fp.x + fp.nx * ex, frontZ = fp.z + fp.nz * ex;
+  f.poly = fp.nx === 0 ? aabbPoly(fp.x - ex, Math.min(wallZ, frontZ), fp.x + ex, Math.max(wallZ, frontZ)) : aabbPoly(Math.min(wallX, frontX), fp.z - ex, Math.max(wallX, frontX), fp.z + ex);
+  return f;
+}
+function aabbPoly(x0, z0, x1, z1) { return [[x0, z0], [x1, z0], [x1, z1], [x0, z1]]; }
+
+/* robot meshes */
+function makeLabel(text, al) {
+  const tex = canvasTex(128, 64, (g) => { g.fillStyle = al ? '#2f7bff' : '#e5383b'; g.fillRect(10, 8, 108, 48); g.fillStyle = '#fff'; g.font = '800 40px Barlow Condensed, Arial Narrow, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 64, 34); });
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false })); s.scale.set(8, 4, 1); s.renderOrder = 10; return s;
+}
+function buildRobotMesh(bot, al, pi) {
+  const g = new THREE.Group(); scene.add(g);
+  const sp = BOT[bot], L = sp.L, W = sp.W, am = al ? MAT.blue : MAT.red;
+  const parts = { g, pips: [], wheels: [], fly: [] };
+  box(W - 2.4, 0.8, L - 1, MAT.dark, 0, 2.0, 0, g);
+  box(1.2, 1.9, L, MAT.alu, W / 2 - 0.6, 2.6, 0, g); box(1.2, 1.9, L, MAT.alu, -W / 2 + 0.6, 2.6, 0, g);
+  box(W, 1.9, 1.2, MAT.alu, 0, 2.6, -L / 2 + 0.6, g); box(W, 1.9, 1.2, MAT.alu, 0, 2.6, L / 2 - 0.6, g);
+  box(0.4, 3.4, L * 0.72, am, W / 2 + 0.2, 4.4, 0, g); box(0.4, 3.4, L * 0.72, am, -W / 2 - 0.2, 4.4, 0, g); box(W * 0.6, 3.4, 0.4, am, 0, 4.4, L / 2 + 0.2, g);
+  const wheel = (x, z, r, mat) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 1.5, 20), mat); m.rotation.z = Math.PI / 2; m.position.set(x, r, z); m.castShadow = true; g.add(m); parts.wheels.push(m); };
+  if (bot === 'starter') {
+    wheel(W / 2 - 2.3, L / 2 - 3.6, 2.05, MAT.tire); wheel(-W / 2 + 2.3, L / 2 - 3.6, 2.05, MAT.tire);
+    for (const x of [W / 2 - 2.6, -W / 2 + 2.6]) { const c = new THREE.Mesh(new THREE.SphereGeometry(1.1, 12, 10), MAT.dark); c.position.set(x, 1.1, -L / 2 + 2.6); g.add(c); }
+    for (const x of [5.6, -5.6]) box(1, 8, 1, MAT.alu, x, 6.8, 2.5, g);
+    box(12, 0.4, 9, MAT.dark, 0, 5.0, 1.5, g);
+    box(0.3, 4, 9, MAT.poly, 6.1, 7, 1.5, g); box(0.3, 4, 9, MAT.poly, -6.1, 7, 1.5, g); box(12, 4, 0.3, MAT.poly, 0, 7, 6, g);
+    const fw = new THREE.Mesh(new THREE.CylinderGeometry(2, 2, 4.2, 24), MAT.orange); fw.rotation.z = Math.PI / 2; fw.position.set(0, 9.2, -L / 2 + 4.6); g.add(fw); parts.fly.push(fw);
+    const ramp = box(5, 0.3, 7, MAT.dark, 0, 10.2, -L / 2 + 2.4, g); ramp.rotation.x = 50 * D2R;
+    box(3, 3, 4, MAT.dark, W / 2 - 4.2, 8.6, -L / 2 + 4.6, g);
+    box(4.5, 1.2, 3.2, MAT.orange, 0, 3.0, 6.2, g);
+    parts.pipPos = [[-2.7, 6.7, 0], [2.7, 6.7, 0], [-2.7, 6.7, 3.3], [2.7, 6.7, 3.3]];
+  } else {
+    for (const x of [W / 2 - 2.3, -W / 2 + 2.3]) for (const z of [L / 2 - 3.4, -L / 2 + 3.4]) wheel(x, z, 2.05, MAT.mecanum);
+    const roll = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.5, W - 3, 16), MAT.green); roll.rotation.z = Math.PI / 2; roll.position.set(0, 2.4, -L / 2 - 0.4); g.add(roll); parts.roller = roll;
+    box(0.6, 4, 4, MAT.alu, W / 2 - 1.2, 3.4, -L / 2 + 1, g); box(0.6, 4, 4, MAT.alu, -W / 2 + 1.2, 3.4, -L / 2 + 1, g);
+    box(7, 0.4, 11, MAT.dark, 0, 3.6, -1, g);
+    for (const x of [4.6, -4.6]) box(0.5, 11, 7, MAT.alu, x, 8.5, L / 2 - 5, g);
+    for (const x of [2.5, -2.5]) { const f = new THREE.Mesh(new THREE.CylinderGeometry(2, 2, 1.6, 24), MAT.honey); f.position.set(x, 13, L / 2 - 6); g.add(f); parts.fly.push(f); }
+    const hood = box(6, 0.3, 6, MAT.dark, 0, 14.4, L / 2 - 9.4, g); hood.rotation.x = 50 * D2R;
+    box(4.5, 1.2, 3.2, MAT.orange, 0, 3.6, L / 2 - 2.6, g);
+    parts.pipPos = [[0, 5.3, -5.5], [0, 5.3, -2.5], [0, 5.3, 0.5], [0, 5.3, 3.5]];
+  }
+  const ch = new THREE.Mesh(new THREE.ConeGeometry(1.6, 3, 3), MAT.white); ch.rotation.x = -Math.PI / 2; ch.position.set(W / 2 - 3.5, 3.9, -L / 2 + 2.6); g.add(ch);
+  const ch2 = ch.clone(); ch2.position.x = -W / 2 + 3.5; g.add(ch2);
+  for (const p of parts.pipPos) { const m = new THREE.Mesh(GEO.pip, MAT.b_pollen); m.position.set(p[0], p[1], p[2]); m.visible = false; g.add(m); parts.pips.push(m); }
+  if (pi >= 0) { const s = makeLabel('P' + (pi + 1), al); s.position.set(0, sp.H + 9, 0); g.add(s); parts.label = s; }
+  return parts;
+}
+
+/* static robot obstacles */
+let STATICS = [];
+
+/* ================= OBJECT LIFECYCLE ================= */
+function makeBall(kind) {
+  const T = KIND[kind];
+  const b = { kind, al: kind === 'red' ? 0 : kind === 'blue' ? 1 : -1, r: T.r, m: T.m, k: RHO * CD * Math.PI * T.r * T.r / (2 * T.m),
+    x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, px: 0, py: 0, pz: 0, state: 'free', out: false, ignore: null, ignoreT: 0, cellIgnore: 0, shooter: null,
+    mesh: new THREE.Mesh(GEO[kind], MAT['b_' + kind]), lx: 0, ly: 0, lz: 0 };
+  b.mesh.castShadow = true; scene.add(b.mesh); balls.push(b); return b;
+}
+function placeFree(b, x, y, z) { b.state = 'free'; b.x = b.px = x; b.y = b.py = y; b.z = b.pz = z; b.vx = b.vy = b.vz = 0; b.mesh.visible = true; b.out = false; }
+
+function makeRobot(pi, bot, al, start) {
+  const sp = BOT[bot], p = startPose(al, start), vis = buildRobotMesh(bot, al, pi);
+  const rb = { pi, bot, sp, alliance: al, x: p.x, z: p.z, h: p.h, vx: 0, vz: 0, w: 0, vis, start: p, held: [], cmd: { f: 0, s: 0, w: 0 },
+    intakeCd: 0, feedT: 0, shotT: 0, launcherOn: false, launcherT: 0, power: STARTER_DEFAULT, unjam: false, state: 'OFF',
+    preSpin: false, fieldCentric: false, driverFwd: p.h, tps: 0, tpsTarget: 0, target: 'hive', sol: null, aimErr: 0, ready: false, wasReady: false, mode: 'OFF', intake: 0,
+    stats: { shots: 0, cell: 0, flower: 0 }, cam: 0, camInit: false, camPos: new THREE.Vector3(), camLook: new THREE.Vector3(), traj: null, roll: 0 };
+  for (let i = 0; i < 4; i++) { const b = makeBall('pollen'); b.state = 'held'; b.mesh.visible = false; rb.held.push(b); }
+  const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3 * 160), 3));
+  rb.traj = new THREE.Line(lg, new THREE.LineBasicMaterial({ color: al ? 0x8ab4ff : 0xffb0b0, transparent: true, opacity: 0.85 })); rb.traj.frustumCulled = false; rb.traj.visible = false; scene.add(rb.traj);
+  return rb;
+}
+
+function clearWorld() {
+  for (const b of balls) scene.remove(b.mesh);
+  for (const r of robots) { scene.remove(r.vis.g); scene.remove(r.traj); }
+  for (const h of hives) scene.remove(h.group);
+  for (const f of flowers) scene.remove(f.group);
+  balls = []; robots = []; hives = []; flowers = []; queueN = [[], []];
+}
+
+function resetField() {
+  clearWorld();
+  hives = [buildHive(0), buildHive(1)];
+  for (const hv of hives) setHiveMatrix(hv);
+  flowers = FLOWER_POS.map(buildFlower);
+  STATICS = [aabbPoly(-FRAME_X - 1, -FRAME_Z, -FRAME_X + 1, FRAME_Z), aabbPoly(FRAME_X - 1, -FRAME_Z, FRAME_X + 1, FRAME_Z)].concat(flowers.map(f => f.poly));
+  // 4 POLLEN per FLOWER
+  for (const f of flowers) for (let i = 0; i < 4; i++) { const b = makeBall('pollen'); b.state = 'flower'; f.stack.push(b); }
+  flowers.forEach(layoutFlower);
+  // GARDEN rows from the corner nearest the alliance area
+  for (let i = 0; i < 4; i++) { placeFree(makeBall('pollen'), -70.6 + i * 2.8, 1.4, 70.6); placeFree(makeBall('pollen'), 70.6 - i * 2.8, 1.4, -70.6); }
+  // 3 NECTAR in each upward CELL, 5 in each alliance area
+  for (const hv of hives) { for (let i = 0; i < 3; i++) { const b = makeBall(ANAME[hv.alliance].toLowerCase()); b.state = 'cell'; hv.cells[hv.upIdx].push(b); } layoutCell(hv, hv.upIdx); }
+  for (const al of [0, 1]) for (let i = 0; i < 5; i++) { const b = makeBall(al ? 'blue' : 'red'); b.state = 'queue'; b.x = (al ? 1 : -1) * 79; b.y = 1.2; b.z = -8 + i * 4; queueN[al].push(b); }
+  // robots
+  const used = [[false, false, false], [false, false, false]];
+  cfg.players.forEach((p, pi) => {
+    if (p.bot === 'off') return;
+    let st = p.start; while (used[p.al][st]) st = (st + 1) % 3; used[p.al][st] = true;
+    robots.push(makeRobot(pi, p.bot, p.al, st));
+  });
+  // absent robots: their 4 preload POLLEN go in the middle of the LOADING ZONE against the wall
+  for (const al of [0, 1]) {
+    const absent = 2 - robots.filter(r => r.alliance === al).length, lz = LZ[al], sx = al ? 1 : -1;
+    for (let i = 0; i < absent * 4; i++) placeFree(makeBall('pollen'), sx * (70.6 - Math.floor(i / 4) * 2.8), 1.4, (lz.z0 + lz.z1) / 2 + (i % 4 - 1.5) * 2.85);
+  }
+  Object.assign(match, { fouls: [0, 0], leave: [0, 0], autoPark: [0, 0], park: [0, 0], flowerOpen: false, cue: {}, settle: 0, t: 0 });
+  syncVisuals(0);
+}
+
+/* ================= CELLS / FLOWERS ================= */
+function layoutCell(hv, c) {
+  hv.cells[c].forEach((b, i) => { const col = i % 5, layer = Math.floor(i / 5); b.lx = -8 + col * 4; b.lz = -12 + 2.1 + (layer % 3) * 3.7; b.ly = -7 + b.r + 0.1 + Math.floor(layer / 3) * 3.7; b.mesh.visible = true; });
+}
+function cellMass(hv, c) { return hv.cells[c].reduce((s, b) => s + b.m, 0); }
+function capture(b, hv, c) {
+  b.state = 'cell'; hv.cells[c].push(b); layoutCell(hv, c);
+  if (b.shooter && b.shooter.alliance === hv.alliance) b.shooter.stats.cell++;
+  sfx('cell');
+  if (!hv.anim && cellMass(hv, c) >= TIP_MASS - 1e-6) startTip(hv);
+}
+function startTip(hv) {
+  hv.oldUp = hv.upIdx; hv.s = -hv.s; hv.upIdx = hv.s > 0 ? 0 : 1;
+  hv.fromAng = hv.ang; hv.toAng = -TILT * hv.s; hv.anim = true; hv.animT = 0; hv.released = false;
+  sfx('tip');
+}
+function releaseCell(hv, c) {
+  hv.released = true; const mw = hv.cg[c].matrixWorld; tmpN.set(0, 0, 1).transformDirection(mw);
+  for (const b of hv.cells[c]) {
+    tmpV.set(b.lx, b.ly, b.r + 0.5).applyMatrix4(mw);
+    placeFree(b, tmpV.x, tmpV.y, tmpV.z);
+    const sp = 25 + Math.random() * 25; b.vx = tmpN.x * sp + (Math.random() - 0.5) * 14; b.vy = tmpN.y * sp; b.vz = tmpN.z * sp; b.cellIgnore = 0.5; b.shooter = null;
+  }
+  hv.cells[c] = [];
+}
+function updateHive(hv, dt) {
+  if (hv.anim) {
+    hv.animT += dt / 0.7; const e = hv.animT >= 1 ? 1 : 0.5 - 0.5 * Math.cos(Math.PI * hv.animT);
+    hv.ang = hv.fromAng + (hv.toAng - hv.fromAng) * e;
+    setHiveMatrix(hv);
+    if (!hv.released && hv.animT > 0.45) releaseCell(hv, hv.oldUp);
+    if (hv.animT >= 1) { hv.anim = false; tipDone(hv); }
+  }
+}
+function tipDone(hv) {
+  const auto = match.state === 'auto' || match.state === 'transition';
+  hv.tips[auto ? 'auto' : 'tele']++;
+  toast(`${ANAME[hv.alliance]} HIVE TIP  +20`, hv.alliance);
+  if (!match.flowerOpen && queueN[hv.alliance].length) { enterNectar(hv.alliance, 1); }
+}
+function enterNectar(al, n) {
+  const lz = LZ[al];
+  for (let k = 0; k < n; k++) {
+    const b = queueN[al].shift(); if (!b) break;
+    placeFree(b, (lz.x0 + lz.x1) / 2 + (Math.random() - 0.5) * 4, 8 + k * 5, (lz.z0 + lz.z1) / 2 + (Math.random() - 0.5) * 12);
+  }
+  if (n === 1) toast(`${ANAME[al]} human player entered a NECTAR`, al);
+}
+function layoutFlower(f) {
+  let h = 0;
+  for (const b of f.stack) { if (b.kind !== 'pollen') h = Math.max(h, FLOWER_MID); b.x = f.x; b.z = f.z; b.y = h + b.r; h += 2 * b.r; b.mesh.visible = true; }
+}
+function enterFlower(b, f) {
+  let h = 0; for (const e of f.stack) { if (e.kind !== 'pollen') h = Math.max(h, FLOWER_MID); h += 2 * e.r; }
+  if (b.kind !== 'pollen') h = Math.max(h, FLOWER_MID);
+  if (h + b.r > FLOWER_TOP + 0.5) { b.y = FLOWER_TOP + b.r + 0.2; b.vy = Math.abs(b.vy) * 0.3; b.vx += (Math.random() - 0.5) * 30; b.vz += (Math.random() - 0.5) * 30; return; }
+  b.state = 'flower'; f.stack.push(b); layoutFlower(f);
+  if (b.shooter) b.shooter.stats.flower++;
+  sfx('flower');
+  if (b.kind !== 'pollen' && isTimed() && !match.flowerOpen) {
+    const opp = 1 - b.al; match.fouls[opp] += 20; sfx('foul');
+    toast(`MAJOR FOUL G410: NECTAR before 1:00  (+20 ${ANAME[opp]})`, opp);
+  }
+}
+function isTimed() { return cfg.mode !== 'practice'; }
+
+/* ================= PHYSICS ================= */
+function stepBall(b, dt) {
+  b.px = b.x; b.py = b.y; b.pz = b.z; if (b.ignoreT > 0) b.ignoreT -= dt; if (b.cellIgnore > 0) b.cellIgnore -= dt;
+  const grounded = b.y <= b.r + 0.02 && Math.abs(b.vy) < 1;
+  if (!grounded) { const sp = Math.hypot(b.vx, b.vy, b.vz), a = b.k * sp; b.vx -= a * b.vx * dt; b.vz -= a * b.vz * dt; b.vy -= (G + a * b.vy) * dt; }
+  else { b.vy = 0; const hs = Math.hypot(b.vx, b.vz); if (hs > 0) { const dec = Math.min(hs, (12 + hs * 0.55) * dt); b.vx -= b.vx / hs * dec; b.vz -= b.vz / hs * dec; } }
+  b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt;
+  if (b.y < b.r) { b.y = b.r; if (b.vy < -30) { b.vy = -b.vy * 0.45; b.vx *= 0.85; b.vz *= 0.85; } else b.vy = 0; }
+  const lim = HALF - b.r;
+  if (b.out) {
+    if (b.y <= b.r + 0.05) { placeFree(b, clamp(b.x, -HALF + 4, HALF - 4), b.r, clamp(b.z, -HALF + 4, HALF - 4)); toast('A ball left the field and was put back', -1); }
+    return;
+  }
+  if (b.y - b.r < WALL_H) {
+    if (b.x > lim) { b.x = lim; if (b.vx > 0) b.vx = -b.vx * 0.45; } else if (b.x < -lim) { b.x = -lim; if (b.vx < 0) b.vx = -b.vx * 0.45; }
+    if (b.z > lim) { b.z = lim; if (b.vz > 0) b.vz = -b.vz * 0.45; } else if (b.z < -lim) { b.z = -lim; if (b.vz < 0) b.vz = -b.vz * 0.45; }
+  } else if (Math.abs(b.x) > HALF || Math.abs(b.z) > HALF) b.out = true;
+}
+function ballPairs() {
+  const F = []; for (const b of balls) if (b.state === 'free' && !b.out) F.push(b);
+  for (let i = 0; i < F.length; i++) {
+    const a = F[i];
+    for (let j = i + 1; j < F.length; j++) {
+      const b = F[j], rr = a.r + b.r, dx = b.x - a.x; if (dx > rr || dx < -rr) continue;
+      const dz = b.z - a.z; if (dz > rr || dz < -rr) continue;
+      const dy = b.y - a.y, d2 = dx * dx + dy * dy + dz * dz; if (d2 >= rr * rr || d2 < 1e-9) continue;
+      const d = Math.sqrt(d2), nx = dx / d, ny = dy / d, nz = dz / d, ov = rr - d, ia = 1 / a.m, ib = 1 / b.m, sum = ia + ib;
+      a.x -= nx * ov * ia / sum; a.y -= ny * ov * ia / sum; a.z -= nz * ov * ia / sum;
+      b.x += nx * ov * ib / sum; b.y += ny * ov * ib / sum; b.z += nz * ov * ib / sum;
+      if (a.y < a.r) a.y = a.r; if (b.y < b.r) b.y = b.r;
+      const vr = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny + (b.vz - a.vz) * nz;
+      if (vr < 0) { const jn = -1.5 * vr / sum; a.vx -= jn * ia * nx; a.vy -= jn * ia * ny; a.vz -= jn * ia * nz; b.vx += jn * ib * nx; b.vy += jn * ib * ny; b.vz += jn * ib * nz; }
+    }
+  }
+}
+function ballVsFrame(b) {
+  for (const sx of [-FRAME_X, FRAME_X]) {
+    const dx = b.x - sx; if (Math.abs(dx) > b.r + 0.7 || b.y > 44 + b.r) continue;
+    const hz = FRAME_Z * (1 - clamp(b.y, 0, 44) / 44) + 0.6; if (Math.abs(b.z) > hz) continue;
+    const s = (b.px - sx) >= 0 ? 1 : -1; b.x = sx + s * (b.r + 0.7); if (b.vx * s < 0) b.vx = -b.vx * 0.4;
+  }
+}
+function ballVsCells(b) {
+  for (const hv of hives) {
+    if (Math.abs(b.x - hv.x) > 13 || b.y < 22 || Math.abs(b.z) > 34) continue;
+    for (let c = 0; c < 2; c++) {
+      tmpL.copy(tmpV.set(b.x, b.y, b.z)).applyMatrix4(hv.inv[c]);
+      const r = b.r, L = tmpL;
+      if (L.x < -10 - r || L.x > 10 + r || L.y < -7 - r || L.y > 7 + r || L.z < -12 - r || L.z > r) continue;
+      const isUp = !hv.anim && c === hv.upIdx;
+      tmpP.set(b.px, b.py, b.pz).applyMatrix4(hv.inv[c]);
+      const inRect = Math.abs(L.x) < 10 - r * 0.6 && Math.abs(L.y) < 7 - r * 0.6;
+      if (isUp && inRect && tmpP.z >= -0.05) { if (L.z <= 0) { capture(b, hv, c); return; } continue; }
+      const pens = [[10 + r - L.x, 1, 0, 0], [L.x + 10 + r, -1, 0, 0], [7 + r - L.y, 0, 1, 0], [L.y + 7 + r, 0, -1, 0], [L.z + 12 + r, 0, 0, -1], [r - L.z, 0, 0, 1]];
+      let best = pens[0]; for (const p of pens) if (p[0] < best[0]) best = p;
+      L.x += best[1] * best[0]; L.y += best[2] * best[0]; L.z += best[3] * best[0];
+      L.applyMatrix4(hv.cg[c].matrixWorld); b.x = L.x; b.y = L.y; b.z = L.z;
+      tmpN.set(best[1], best[2], best[3]).transformDirection(hv.cg[c].matrixWorld);
+      const vn = b.vx * tmpN.x + b.vy * tmpN.y + b.vz * tmpN.z;
+      if (vn < 0) { b.vx -= 1.35 * vn * tmpN.x; b.vy -= 1.35 * vn * tmpN.y; b.vz -= 1.35 * vn * tmpN.z; b.vx *= 0.9; b.vz *= 0.9; }
+    }
+  }
+}
+function ballVsFlowers(b) {
+  for (const f of flowers) {
+    const dx = b.x - f.x, dz = b.z - f.z, hd = Math.hypot(dx, dz);
+    if (hd > 9) continue;
+    if (b.py >= FLOWER_TOP && b.y < FLOWER_TOP && hd < FLOWER_HOLE + 0.4) { enterFlower(b, f); return; }
+    if (hd >= FLOWER_HOLE + 0.4 && hd < FLOWER_COL + b.r + 0.4 && b.y - b.r < FLOWER_TOP + 0.4 && b.y > FLOWER_TOP - 0.5 && b.vy < 0) { b.y = FLOWER_TOP + 0.4 + b.r; b.vy = -b.vy * 0.35; b.vx += dx / hd * 20; b.vz += dz / hd * 20; continue; }
+    if (b.y < FLOWER_TOP && hd < FLOWER_COL + b.r) {
+      const nx = hd > 1e-6 ? dx / hd : f.nx, nz = hd > 1e-6 ? dz / hd : f.nz; b.x = f.x + nx * (FLOWER_COL + b.r); b.z = f.z + nz * (FLOWER_COL + b.r);
+      const vn = b.vx * nx + b.vz * nz; if (vn < 0) { b.vx -= 1.4 * vn * nx; b.vz -= 1.4 * vn * nz; }
+    }
+  }
+}
+function canIntake(rb, b) {
+  if (rb.held.length >= 4 || rb.intakeCd > 0 || b.state !== 'free' || b.out) return false;
+  if (b.kind !== 'pollen' && b.al !== rb.alliance) return false;          // G408 don't control opponent NECTAR
+  if (rb.bot === 'full') return rb.intake > 0;
+  return !rb.unjam;                                                          // StarterBot: passive front funnel (sim simplification)
+}
+function ballVsRobots(b) {
+  for (const rb of robots) {
+    if (b.ignore === rb && b.ignoreT > 0) continue;
+    const H = rb.sp.H; if (b.y - b.r > H) continue;
+    const fx = Math.sin(rb.h), fz = -Math.cos(rb.h), rx = Math.cos(rb.h), rz = Math.sin(rb.h);
+    const dx = b.x - rb.x, dz = b.z - rb.z, lf = dx * fx + dz * fz, ls = dx * rx + dz * rz, hl = rb.sp.L / 2, hw = rb.sp.W / 2;
+    if (Math.abs(lf) > hl + b.r + 2 || Math.abs(ls) > hw + b.r + 2) continue;
+    const mouth = rb.bot === 'full' ? hw - 1.5 : 6.5;
+    if (lf > hl - 1.5 && lf < hl + b.r + 1.5 && Math.abs(ls) < mouth && b.y < b.r + 3 && canIntake(rb, b)) {
+      b.state = 'held'; b.mesh.visible = false; b.shooter = null; rb.held.push(b); rb.intakeCd = 0.15; sfx('pick'); return;
+    }
+    if (b.py - b.r >= H - 0.6 && Math.abs(lf) < hl && Math.abs(ls) < hw) { b.y = H + b.r; if (b.vy < 0) b.vy = -b.vy * 0.3; continue; }
+    const cl = clamp(lf, -hl, hl), cs = clamp(ls, -hw, hw); let ddf = lf - cl, dds = ls - cs, d = Math.hypot(ddf, dds);
+    if (d >= b.r) continue;
+    let nl, ns, push;
+    if (d < 1e-6) {
+      const pf = hl - Math.abs(lf), ps = hw - Math.abs(ls);
+      if (pf < ps) { nl = Math.sign(lf) || 1; ns = 0; push = pf + b.r; } else { nl = 0; ns = Math.sign(ls) || 1; push = ps + b.r; }
+    } else { nl = ddf / d; ns = dds / d; push = b.r - d; }
+    const nx = nl * fx + ns * rx, nz = nl * fz + ns * rz;
+    b.x += nx * push; b.z += nz * push;
+    const vr = (b.vx - rb.vx) * nx + (b.vz - rb.vz) * nz;
+    if (vr < 0) { b.vx -= 1.3 * vr * nx; b.vz -= 1.3 * vr * nz; }
+  }
+}
+function corners(rb) {
+  const fx = Math.sin(rb.h), fz = -Math.cos(rb.h), rx = Math.cos(rb.h), rz = Math.sin(rb.h), hl = rb.sp.L / 2, hw = rb.sp.W / 2;
+  return [[rb.x + fx * hl + rx * hw, rb.z + fz * hl + rz * hw], [rb.x + fx * hl - rx * hw, rb.z + fz * hl - rz * hw], [rb.x - fx * hl - rx * hw, rb.z - fz * hl - rz * hw], [rb.x - fx * hl + rx * hw, rb.z - fz * hl + rz * hw]];
+}
+function sat(A, B) {
+  let best = null;
+  for (const P of [A, B]) for (let i = 0; i < 4; i++) {
+    const p = P[i], q = P[(i + 1) % 4]; let ax = -(q[1] - p[1]), az = q[0] - p[0]; const l = Math.hypot(ax, az); ax /= l; az /= l;
+    let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity;
+    for (const v of A) { const t = v[0] * ax + v[1] * az; if (t < a0) a0 = t; if (t > a1) a1 = t; }
+    for (const v of B) { const t = v[0] * ax + v[1] * az; if (t < b0) b0 = t; if (t > b1) b1 = t; }
+    const ov = Math.min(a1, b1) - Math.max(a0, b0); if (ov <= 0) return null;
+    if (!best || ov < best.d) best = { nx: ax, nz: az, d: ov };
+  }
+  const ca = A.reduce((s, v) => [s[0] + v[0] / 4, s[1] + v[1] / 4], [0, 0]), cb = B.reduce((s, v) => [s[0] + v[0] / 4, s[1] + v[1] / 4], [0, 0]);
+  if ((ca[0] - cb[0]) * best.nx + (ca[1] - cb[1]) * best.nz < 0) { best.nx = -best.nx; best.nz = -best.nz; }
+  return best;
+}
+const approach = (cur, tgt, step) => cur < tgt ? Math.min(tgt, cur + step) : Math.max(tgt, cur - step);
+function driveRobot(rb, dt) {
+  const sp = rb.sp, c = rb.cmd, fx = Math.sin(rb.h), fz = -Math.cos(rb.h), rx = Math.cos(rb.h), rz = Math.sin(rb.h);
+  let cf = rb.vx * fx + rb.vz * fz, cs = rb.vx * rx + rb.vz * rz;
+  const tf = c.f * sp.vmax, ts = sp.mec ? c.s * sp.vmax * 0.85 : 0, tw = c.w * sp.wmax;
+  const acc = (cur, tgt) => (Math.sign(cur) === Math.sign(tgt) && Math.abs(tgt) > Math.abs(cur) ? sp.acc : sp.acc * 1.9) * dt;
+  cf = approach(cf, tf, acc(cf, tf)); cs = sp.mec ? approach(cs, ts, acc(cs, ts)) : approach(cs, 0, 600 * dt);
+  rb.w = approach(rb.w, tw, sp.wmax * 7 * dt);
+  rb.vx = cf * fx + cs * rx; rb.vz = cf * fz + cs * rz;
+  rb.x += rb.vx * dt; rb.z += rb.vz * dt; rb.h = wrap(rb.h + rb.w * dt);
+}
+function collideRobots() {
+  for (const rb of robots) {
+    let P = corners(rb), dx = 0, dz = 0;
+    for (const c of P) { if (c[0] > HALF) dx = Math.min(dx, HALF - c[0]); if (c[0] < -HALF) dx = Math.max(dx, -HALF - c[0]); if (c[1] > HALF) dz = Math.min(dz, HALF - c[1]); if (c[1] < -HALF) dz = Math.max(dz, -HALF - c[1]); }
+    rb.x += dx; rb.z += dz;
+    if ((dx < 0 && rb.vx > 0) || (dx > 0 && rb.vx < 0)) rb.vx = 0;
+    if ((dz < 0 && rb.vz > 0) || (dz > 0 && rb.vz < 0)) rb.vz = 0;
+    for (const S of STATICS) {
+      const m = sat(corners(rb), S); if (!m) continue;
+      rb.x += m.nx * m.d; rb.z += m.nz * m.d; const vn = rb.vx * m.nx + rb.vz * m.nz; if (vn < 0) { rb.vx -= vn * m.nx; rb.vz -= vn * m.nz; }
+    }
+  }
+  for (let i = 0; i < robots.length; i++) for (let j = i + 1; j < robots.length; j++) {
+    const A = robots[i], B = robots[j], m = sat(corners(A), corners(B)); if (!m) continue;
+    A.x += m.nx * m.d / 2; A.z += m.nz * m.d / 2; B.x -= m.nx * m.d / 2; B.z -= m.nz * m.d / 2;
+    const vr = (A.vx - B.vx) * m.nx + (A.vz - B.vz) * m.nz;
+    if (vr < 0) { A.vx -= vr / 2 * m.nx; A.vz -= vr / 2 * m.nz; B.vx += vr / 2 * m.nx; B.vz += vr / 2 * m.nz; }
+  }
+}
+function physicsStep(dt) {
+  for (const hv of hives) updateHive(hv, dt);
+  for (const rb of robots) driveRobot(rb, dt);
+  collideRobots();
+  for (const b of balls) if (b.state === 'free') stepBall(b, dt);
+  ballPairs();
+  for (const b of balls) {
+    if (b.state !== 'free' || b.out) continue;
+    ballVsRobots(b); if (b.state !== 'free') continue;
+    ballVsFrame(b);
+    if (b.cellIgnore <= 0) ballVsCells(b);
+    if (b.state === 'free') ballVsFlowers(b);
+  }
+}
+
+/* ================= SHOOTING ================= */
+function flight(v, d) {
+  let x = 0, y = 0, vh = v * Math.cos(LAUNCH_DEG * D2R), vy = v * Math.sin(LAUNCH_DEG * D2R), t = 0; const dt = 0.003;
+  while (t < 2.5) {
+    const sp = Math.hypot(vh, vy), a = K_POLLEN * sp, nx = x + vh * dt, ny = y + vy * dt;
+    if (nx >= d) { const f = (d - x) / (nx - x); return { y: y + (ny - y) * f, t: t + dt * f, vy, vh }; }
+    vh -= a * vh * dt; vy -= (G + a * vy) * dt; x = nx; y = ny; t += dt; if (y < -60) return null;
+  }
+  return null;
+}
+function solveSpeed(d, dh, vmax) {
+  if (d < 4) return null;
+  const top = flight(vmax, d); if (!top || top.y < dh) return null;
+  let lo = 30, hi = vmax;
+  for (let i = 0; i < 24; i++) { const mid = (lo + hi) / 2, f = flight(mid, d); if (f && f.y >= dh) hi = mid; else lo = mid; }
+  const f = flight(hi, d); return f ? { v: hi, t: f.t, entry: Math.atan2(f.vy, f.vh) / D2R } : null;
+}
+// The upward CELL opening faces 30 deg up and outward, so a ball still climbing steeply hits the underside.
+const MAX_ENTRY_DEG = 22;
+function nearestFlower(rb) { let best = flowers[0], bd = 1e9; for (const f of flowers) { const d = Math.hypot(f.x - rb.x, f.z - rb.z); if (d < bd) { bd = d; best = f; } } return best; }
+function launchPoint(rb) { const fx = Math.sin(rb.h), fz = -Math.cos(rb.h); return { x: rb.x + fx * rb.sp.launchF, z: rb.z + fz * rb.sp.launchF }; }
+function computeSolution(rb) {
+  const lp = launchPoint(rb), T = rb.target === 'hive' ? hives[rb.alliance].aim : (() => { const f = nearestFlower(rb); return { x: f.x, y: FLOWER_TOP + 2.5, z: f.z }; })();
+  const dh = T.y - rb.sp.exitH; let tx = T.x, tz = T.z, sol = null;
+  for (let it = 0; it < 2; it++) { sol = solveSpeed(Math.hypot(tx - lp.x, tz - lp.z), dh, VMAX_FULL); if (!sol) break; tx = T.x - rb.vx * sol.t; tz = T.z - rb.vz * sol.t; }
+  const d = Math.hypot(tx - lp.x, tz - lp.z);
+  const head = Math.atan2(tx - rb.x, -(tz - rb.z)); rb.aimErr = wrap(head - rb.h);
+  if (!sol) { rb.sol = { ok: false, d, why: d < 70 ? 'TOO CLOSE' : 'TOO FAR' }; return; }
+  if (rb.target === 'hive' && sol.entry > MAX_ENTRY_DEG) { rb.sol = { ok: false, d, why: 'TOO CLOSE' }; return; }
+  rb.sol = { ok: true, d, tps: speedToTps(sol.v), v: sol.v, t: sol.t };
+}
+function launchBall(rb, speed) {
+  const b = rb.held.shift(); if (!b) return;
+  const yaw = rb.h + gauss() * 0.4 * D2R, el = (LAUNCH_DEG + gauss() * 0.5) * D2R; speed *= 1 + gauss() * 0.015;
+  const lp = launchPoint(rb); placeFree(b, lp.x, rb.sp.exitH, lp.z);
+  const hs = speed * Math.cos(el); b.vx = Math.sin(yaw) * hs + rb.vx; b.vz = -Math.cos(yaw) * hs + rb.vz; b.vy = speed * Math.sin(el);
+  b.ignore = rb; b.ignoreT = 0.35; b.shooter = rb; rb.stats.shots++; sfx('shot');
+}
+function eject(rb) {
+  const b = rb.held.shift(); if (!b) return; const fx = Math.sin(rb.h), fz = -Math.cos(rb.h), d = rb.sp.L / 2 + 2.5;
+  placeFree(b, rb.x + fx * d, b.r + 0.5, rb.z + fz * d); b.vx = fx * 45 + rb.vx; b.vz = fz * 45 + rb.vz; b.ignore = rb; b.ignoreT = 0.5; rb.intakeCd = 0.5;
+}
+function flowerRetrieve(rb) {
+  if (rb.held.length >= 4 || rb.intakeCd > 0) return;
+  if (!(rb.bot === 'full' ? rb.intake > 0 : !rb.unjam)) return;
+  const fx = Math.sin(rb.h), fz = -Math.cos(rb.h), Fx = rb.x + fx * rb.sp.L / 2, Fz = rb.z + fz * rb.sp.L / 2;
+  for (const f of flowers) {
+    if (Math.hypot(Fx - (f.x + f.nx * 3.2), Fz - (f.z + f.nz * 3.2)) > 4.5) continue;
+    if (fx * -f.nx + fz * -f.nz < 0.6) continue;
+    const b = f.stack[0]; if (!b || b.kind !== 'pollen' || b.y - b.r > 0.6) continue;
+    f.stack.shift(); layoutFlower(f); b.state = 'held'; b.mesh.visible = false; b.shooter = null; rb.held.push(b); rb.intakeCd = 0.35; sfx('pick'); return;
+  }
+}
+
+/* ================= ROBOT CONTROL (mirrors the team TeleOps) ================= */
+function blankInput() { return { fwd: 0, strafe: 0, turn: 0, slow: false, shoot: false, aim: false, intake: false, out: false, off: false, spin: false, pUp: false, pDown: false, pBigUp: false, pBigDown: false, target: false, field: false, reset: false }; }
+function setLauncher(rb, on) { if (on && !rb.launcherOn) rb.launcherT = 0; rb.launcherOn = on; }
+function starterLogic(rb, inp, dt) {
+  if (inp.pUp) rb.power += STARTER_STEP; if (inp.pDown) rb.power -= STARTER_STEP;
+  if (inp.pBigUp) rb.power += 5 * STARTER_STEP; if (inp.pBigDown) rb.power -= 5 * STARTER_STEP;
+  rb.power = clamp(Math.round(rb.power * 1000) / 1000, 0, 1);
+  const sc = inp.slow ? 0.35 : 1, f = inp.fwd * sc, t = inp.turn * sc, l = f + t, r = f - t, m = Math.max(1, Math.abs(l), Math.abs(r));
+  rb.cmd = { f: (l + r) / 2 / m, s: 0, w: (l - r) / 2 / m };
+  const shooting = inp.shoot;
+  if (inp.spin) setLauncher(rb, !rb.launcherOn);
+  if (inp.off) setLauncher(rb, false);
+  if (shooting && !rb.launcherOn) setLauncher(rb, true);
+  rb.launcherT += dt;
+  const spun = rb.launcherOn && rb.launcherT >= SPINUP;
+  rb.unjam = inp.out;
+  if (inp.out) { if (rb.feedT <= 0 && rb.held.length) { eject(rb); rb.feedT = 0.45; } }
+  else if (shooting && spun && rb.feedT <= 0 && rb.held.length) { launchBall(rb, rb.power * STARTER_GAIN); rb.feedT = 0.3; }
+  rb.state = !rb.launcherOn ? 'OFF' : !spun ? 'SPINNING UP' : shooting ? 'FIRING' : 'READY';
+}
+function fullLogic(rb, inp, dt) {
+  if (inp.field) { rb.fieldCentric = !rb.fieldCentric; toast(`P${rb.pi + 1} ${rb.fieldCentric ? 'field-centric' : 'robot-centric'}`, rb.alliance); }
+  if (inp.reset) rb.driverFwd = rb.h;
+  if (inp.spin) rb.preSpin = !rb.preSpin;
+  if (inp.off) rb.preSpin = false;
+  if (inp.target) { rb.target = rb.target === 'hive' ? 'flower' : 'hive'; toast(`P${rb.pi + 1} auto-aim: ${rb.target === 'hive' ? 'HIVE' : 'nearest FLOWER'}`, rb.alliance); }
+  const fire = inp.shoot, aim = fire || inp.aim; if (fire) rb.preSpin = true;
+  rb.mode = fire ? 'FIRE' : aim ? 'AIM' : rb.preSpin ? 'SPIN' : 'OFF';
+  rb.intake = inp.intake ? 1 : inp.out ? -1 : 0;
+  if (rb.intake < 0 && rb.feedT <= 0 && rb.held.length) { eject(rb); rb.feedT = 0.35; }
+  computeSolution(rb);
+  rb.tpsTarget = rb.mode === 'OFF' ? 0 : (rb.sol.ok ? rb.sol.tps : 1800);
+  spinFly(rb, dt);
+  const sc = inp.slow ? 0.35 : 1; let f = inp.fwd * sc, s = inp.strafe * sc, w = inp.turn * sc;
+  if (aim && rb.sol.ok) w = clamp(rb.aimErr * 4.5, -0.85, 0.85);
+  if (rb.fieldCentric) {
+    const hd = rb.driverFwd, wx = f * Math.sin(hd) + s * Math.cos(hd), wz = -f * Math.cos(hd) + s * Math.sin(hd);
+    f = wx * Math.sin(rb.h) - wz * Math.cos(rb.h); s = wx * Math.cos(rb.h) + wz * Math.sin(rb.h);
+  }
+  const m = Math.max(1, Math.abs(f) + Math.abs(s) + Math.abs(w)); rb.cmd = { f: f / m, s: s / m, w: w / m };
+  const tol = rb.sol.ok ? Math.atan2(rb.target === 'hive' ? 5 : 1.2, rb.sol.d) : 0;
+  rb.ready = rb.sol.ok && aim && Math.abs(rb.aimErr) < tol && Math.abs(rb.w) < 0.6 && Math.abs(rb.tps - rb.tpsTarget) < 20;
+  if (fire && rb.ready && rb.shotT <= 0 && rb.held.length) { launchBall(rb, tpsToSpeed(rb.tps)); rb.tps -= 70; rb.shotT = 0.22; }
+  if (rb.ready && !rb.wasReady) rumble(rb.pi);
+  rb.wasReady = rb.ready;
+}
+function spinFly(rb, dt) { if (rb.bot !== 'full') return; const tau = rb.tpsTarget > rb.tps ? 0.28 : 1.1; rb.tps += (rb.tpsTarget - rb.tps) * (1 - Math.exp(-dt / tau)); }
+function robotLogic(rb, inp, dt, live) {
+  rb.intakeCd -= dt; rb.shotT -= dt; rb.feedT -= dt;
+  if (!live) { rb.cmd = { f: 0, s: 0, w: 0 }; rb.unjam = false; rb.intake = 0; rb.ready = false; if (rb.bot === 'full') { rb.tpsTarget = 0; spinFly(rb, dt); } else rb.launcherOn = false; rb.state = 'OFF'; rb.mode = 'OFF'; return; }
+  if (rb.bot === 'starter') starterLogic(rb, inp, dt); else fullLogic(rb, inp, dt);
+  flowerRetrieve(rb);
+}
+// AUTO: same shape as the team AutoModes (shoot the preload, then drive off the wall for LEAVE)
+function autoInput(rb, t) {
+  const i = blankInput();
+  if (rb.bot === 'starter') { if (t < 5) i.shoot = true; else if (t > 5.5 && t < 6.4) i.fwd = 0.45; }
+  else {
+    // strafe along the wall away from the HIVE until the solver has a legal shot, then aim + fire
+    const hv = hives[rb.alliance], lp = launchPoint(rb), dAim = Math.hypot(hv.aim.x - lp.x, hv.aim.z - lp.z);
+    if (!rb.autoGo && (t > 4 || dAim > 66 || Math.abs(rb.x) > 58)) rb.autoGo = true;
+    if (!rb.autoGo) i.strafe = 0.55 * Math.sign(rb.x || 1) * Math.cos(rb.h);
+    else if (t < 9 && rb.held.length) i.shoot = true;
+    else if (t > 9.5 && t < 10.5) i.fwd = 0.45;
+  }
+  return i;
+}
+
+/* ================= INPUT ================= */
+const KEYS = [
+  { fwd: 'KeyW', back: 'KeyS', left: 'KeyA', right: 'KeyD', tl: 'KeyQ', tr: 'KeyE', slow: 'ShiftLeft', shoot: 'Space', aim: 'KeyG', intake: 'KeyR', out: 'KeyF', spin: 'KeyC', off: 'KeyX', pDown: 'Digit1', pUp: 'Digit2', pBigDown: 'Digit3', pBigUp: 'Digit4', target: 'KeyT', field: 'KeyB', reset: 'KeyN', cam: 'KeyV' },
+  { fwd: 'KeyI', back: 'KeyK', left: 'KeyJ', right: 'KeyL', tl: 'KeyU', tr: 'KeyO', slow: 'ShiftRight', shoot: 'Enter', aim: 'KeyH', intake: 'KeyP', out: 'Semicolon', spin: 'BracketRight', off: 'BracketLeft', pDown: 'Digit7', pUp: 'Digit8', pBigDown: 'Digit9', pBigUp: 'Digit0', target: 'Minus', field: 'KeyY', reset: 'Equal', cam: 'KeyM' }];
+const prevRaw = [{}, {}], padPrev = [{}, {}];
+function getPad(i) { try { const list = [...(navigator.getGamepads ? navigator.getGamepads() : [])].filter(Boolean); return list[i] || null; } catch (e) { return null; } }
+function readInput(pi, bot) {
+  const m = KEYS[pi], k = c => keys.has(c), solo = robots.filter(r => r.pi >= 0).length < 2;
+  let fwd = (k(m.fwd) ? 1 : 0) - (k(m.back) ? 1 : 0), lr = (k(m.right) ? 1 : 0) - (k(m.left) ? 1 : 0), tq = (k(m.tr) ? 1 : 0) - (k(m.tl) ? 1 : 0);
+  if (pi === 1 || solo) { fwd += (k('ArrowUp') ? 1 : 0) - (k('ArrowDown') ? 1 : 0); lr += (k('ArrowRight') ? 1 : 0) - (k('ArrowLeft') ? 1 : 0); }
+  const raw = {}; for (const n of ['shoot', 'aim', 'intake', 'out', 'spin', 'off', 'pUp', 'pDown', 'pBigUp', 'pBigDown', 'target', 'field', 'reset', 'slow']) raw[n] = k(m[n]);
+  const ax = { fwd, strafe: bot === 'starter' ? 0 : lr, turn: bot === 'starter' ? lr + tq : tq };
+  const p = getPad(pi);
+  if (p) {
+    const dz = v => Math.abs(v) < 0.08 ? 0 : v, b = i => !!(p.buttons[i] && (p.buttons[i].pressed || p.buttons[i].value > 0.3)), or = (n, v) => { raw[n] = raw[n] || v; };
+    ax.fwd += -dz(p.axes[1] || 0); ax.turn += dz(p.axes[2] || 0); if (bot !== 'starter') ax.strafe += dz(p.axes[0] || 0);
+    or('shoot', b(5)); or('slow', b(4)); or('spin', b(3)); or('off', b(1));
+    if (bot === 'starter') { or('out', b(2)); or('pUp', b(12)); or('pDown', b(13)); or('pBigUp', b(15)); or('pBigDown', b(14)); }
+    else {
+      or('aim', b(0)); or('field', b(2)); or('reset', b(8)); or('intake', b(7)); or('out', b(6)); or('target', b(11));
+      if (b(12) || b(13) || b(14) || b(15)) { const P = 0.25; ax.fwd = (b(12) ? P : 0) - (b(13) ? P : 0); ax.strafe = (b(15) ? P : 0) - (b(14) ? P : 0); }
+    }
+  }
+  const pr = prevRaw[pi], E = n => raw[n] && !pr[n];
+  const out = { fwd: clamp(ax.fwd, -1, 1), strafe: clamp(ax.strafe, -1, 1), turn: clamp(ax.turn, -1, 1), slow: raw.slow, shoot: raw.shoot, aim: raw.aim, intake: raw.intake, out: raw.out, off: raw.off,
+    spin: E('spin'), pUp: E('pUp'), pDown: E('pDown'), pBigUp: E('pBigUp'), pBigDown: E('pBigDown'), target: E('target'), field: E('field'), reset: E('reset') };
+  prevRaw[pi] = raw; return out;
+}
+function pollPadMeta() {
+  for (let i = 0; i < 2; i++) {
+    const p = getPad(i); if (!p) continue;
+    const st = !!(p.buttons[9] && p.buttons[9].pressed), ls = !!(p.buttons[10] && p.buttons[10].pressed);
+    if (st && !padPrev[i].st) togglePause();
+    if (ls && !padPrev[i].ls) cycleCam(i);
+    padPrev[i] = { st, ls };
+  }
+}
+function rumble(pi) { const p = getPad(pi); try { if (p && p.vibrationActuator) p.vibrationActuator.playEffect('dual-rumble', { duration: 120, strongMagnitude: 0.6, weakMagnitude: 0.6 }); } catch (e) { } }
+const PLAYING = () => !['menu', 'results'].includes(match.state) && !match.paused;
+addEventListener('keydown', e => {
+  if (PLAYING() && !e.metaKey && !e.ctrlKey && !/^F\d+$/.test(e.code)) e.preventDefault();
+  if (e.repeat) return;
+  keys.add(e.code);
+  if (e.code === 'Escape' && match.state !== 'menu' && match.state !== 'results') togglePause();
+  if (e.code === KEYS[0].cam) cycleCam(0);
+  if (e.code === KEYS[1].cam) cycleCam(1);
+  if (e.code === 'Backspace' && match.state === 'practice' && !match.paused) startGame();
+});
+addEventListener('keyup', e => keys.delete(e.code));
+addEventListener('blur', () => keys.clear());
+
+/* ================= SOUND ================= */
+let actx = null;
+function ac() { if (!cfg.sound) return null; try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); return actx; } catch (e) { return null; } }
+function tone(f, d, type, vol, slide, delay) {
+  const a = ac(); if (!a) return; const t = a.currentTime + (delay || 0), o = a.createOscillator(), g = a.createGain();
+  o.type = type || 'sine'; o.frequency.setValueAtTime(f, t); if (slide) o.frequency.linearRampToValueAtTime(f + slide, t + d);
+  g.gain.setValueAtTime(vol || 0.12, t); g.gain.exponentialRampToValueAtTime(0.001, t + d); o.connect(g); g.connect(a.destination); o.start(t); o.stop(t + d + 0.02);
+}
+const SFX = {
+  shot: () => tone(190, 0.1, 'triangle', 0.09, -70), pick: () => tone(560, 0.05, 'sine', 0.06), cell: () => tone(660, 0.14, 'sine', 0.1, 260),
+  tip: () => { tone(130, 0.5, 'sawtooth', 0.08, -50); tone(523, 0.2, 'sine', 0.12, 0, 0.15); tone(784, 0.3, 'sine', 0.12, 0, 0.3); },
+  buzz: () => tone(110, 0.9, 'square', 0.08), start: () => [392, 523, 659, 784].forEach((f, i) => tone(f, 0.18, 'square', 0.06, 0, i * 0.12)),
+  bells: () => { tone(880, 0.6, 'sine', 0.12); tone(1320, 0.6, 'sine', 0.08, 0, 0.12); }, chime: () => { tone(1046, 0.5, 'sine', 0.12); tone(1318, 0.6, 'sine', 0.1, 0, 0.18); },
+  whistle: () => tone(1900, 0.8, 'sine', 0.1, 320), foul: () => tone(200, 0.4, 'square', 0.08, -80), flower: () => tone(880, 0.12, 'sine', 0.08, 300)
+};
+function sfx(n) { try { SFX[n] && SFX[n](); } catch (e) { } }
+
+/* ================= MATCH FLOW ================= */
+function toast(text, al) {
+  const el = document.createElement('div'); el.className = 'toast' + (al === 0 ? ' r' : al === 1 ? ' b' : ''); el.textContent = text;
+  const box = $('#toasts'); box.prepend(el); while (box.children.length > 4) box.lastChild.remove();
+  setTimeout(() => el.remove(), 2600);
+}
+function touchingWall(rb) { return corners(rb).some(c => Math.abs(c[0]) > HALF - 0.8 || Math.abs(c[1]) > HALF - 0.8); }
+function inLZ(rb) { const z = LZ[rb.alliance]; return !!sat(corners(rb), aabbPoly(z.x0, z.z0, z.x1, z.z1)); }
+function startGame() {
+  resetField();
+  match.paused = false; $('#pause').hidden = true; $('#results').hidden = true; $('#menu').hidden = true; $('#hud').hidden = false;
+  if (cfg.mode === 'practice') { match.state = 'practice'; match.t = 0; match.flowerOpen = true; for (const al of [0, 1]) if (robots.some(r => r.alliance === al)) enterNectar(al, 5); sfx('start'); }
+  else { match.state = 'countdown'; match.t = 0; }
+  buildCards();
+}
+function advanceMatch(dt) {
+  match.t += dt; const t = match.t;
+  if (match.state === 'countdown') { const n = 3 - Math.floor(t); $('#cd').hidden = false; $('#cd').textContent = n > 0 ? n : 'GO';
+    if (n !== match.cue.cd) { match.cue.cd = n; if (n > 0) tone(660, 0.12, 'sine', 0.1); }
+    if (t >= 3) { match.state = cfg.mode === 'match' ? 'auto' : 'teleop'; match.t = 0; sfx(cfg.mode === 'match' ? 'start' : 'bells'); setTimeout(() => { $('#cd').hidden = true; }, 500); }
+    return; }
+  if (match.state === 'auto' && t >= AUTO_T) {
+    for (const rb of robots) { if (!touchingWall(rb)) match.leave[rb.alliance]++; if (inLZ(rb)) match.autoPark[rb.alliance]++; }
+    match.state = 'transition'; match.t = 0; sfx('buzz'); toast('AUTO over. Drivers, pick up your controllers', -1);
+  } else if (match.state === 'transition' && t >= TRANS_T) { match.state = 'teleop'; match.t = 0; sfx('bells'); }
+  else if (match.state === 'teleop') {
+    const left = TELE_T - t;
+    if (left <= 60 && !match.flowerOpen) { match.flowerOpen = true; sfx('chime'); toast('FLOWERS unlocked: all remaining NECTAR entered', -1); for (const al of [0, 1]) enterNectar(al, queueN[al].length); }
+    if (left <= 20 && !match.cue.w) { match.cue.w = 1; sfx('whistle'); toast('Final 20 seconds: get to your LOADING ZONE', -1); }
+    if (left <= 0) { for (const rb of robots) if (inLZ(rb)) match.park[rb.alliance]++; match.state = 'end'; match.t = 0; sfx('buzz'); }
+  } else if (match.state === 'end' && t >= SETTLE_T) showResults();
+}
+function computeScore() {
+  const S = [0, 1].map(al => ({ leave: match.leave[al] * 3, autoPark: match.autoPark[al] * 5, park: match.park[al] * 5, tipA: 0, tipT: 0, cell: 0, bonus: 0, owned: 0, garden: 0, foul: match.fouls[al] }));
+  for (const hv of hives) { S[hv.alliance].tipA += hv.tips.auto * 20; S[hv.alliance].tipT += hv.tips.tele * 20; S[hv.alliance].cell += hv.anim ? 0 : hv.cells[hv.upIdx].length * 2; }
+  for (const f of flowers) {
+    const vol = f.stack.filter(b => b.y + b.r > FLOWER_MID && b.y - b.r < FLOWER_TOP), nec = vol.filter(b => b.kind !== 'pollen');
+    if (!nec.length) continue;
+    nec.sort((a, b) => a.y - b.y); S[nec[nec.length - 1].al].owned += vol.length * 2; S[nec[0].al].bonus += 5;
+  }
+  for (const b of balls) { if (b.state !== 'free' || b.y > 6) continue; GARDEN.forEach((g, al) => { if (b.x > g.x0 - b.r && b.x < g.x1 + b.r && b.z > g.z0 - b.r && b.z < g.z1 + b.r) S[al].garden++; }); }
+  for (const s of S) s.total = s.leave + s.autoPark + s.park + s.tipA + s.tipT + s.cell + s.bonus + s.owned + s.garden + s.foul;
+  return S;
+}
+function showResults() {
+  match.state = 'results'; $('#hud').hidden = true; $('#cd').hidden = true; $('#results').hidden = false;
+  const S = computeScore(), [r, b] = S;
+  $('#winner').textContent = r.total === b.total ? `Tie, ${r.total} to ${b.total}` : r.total > b.total ? `Red wins ${r.total} to ${b.total}` : `Blue wins ${b.total} to ${r.total}`;
+  $('#winner').style.color = r.total === b.total ? 'var(--honey)' : r.total > b.total ? '#ff8a8d' : '#8ab4ff';
+  const rows = [['LEAVE (auto)', 'leave'], ['PARK (auto)', 'autoPark'], ['HIVE TIPS in AUTO', 'tipA'], ['HIVE TIPS in TELEOP', 'tipT'], ['Left in upward CELL', 'cell'], ['FLOWER bottom NECTAR bonus', 'bonus'], ['Owned FLOWER elements', 'owned'], ['GARDEN', 'garden'], ['PARK (end)', 'park'], ['Fouls by opponent', 'foul']];
+  $('#resTable').innerHTML = '<tr><th>Points</th><th class="rc">Red</th><th class="bc">Blue</th></tr>' + rows.map(([n, k]) => `<tr><td>${n}</td><td>${r[k]}</td><td>${b[k]}</td></tr>`).join('') + `<tr class="tot"><td>Total</td><td class="rc">${r.total}</td><td class="bc">${b.total}</td></tr>`;
+  const drv = robots.filter(x => x.pi >= 0);
+  let best = {}; try { best = JSON.parse(localStorage.getItem('biobuzz-sim-best') || '{}'); } catch (e) { }
+  const notes = drv.map(x => {
+    const s = S[x.alliance].total, key = cfg.mode + '-' + x.bot, prev = best[key] || 0, rec = s > prev; if (rec) best[key] = s;
+    const pct = x.stats.shots ? Math.round(100 * x.stats.cell / x.stats.shots) : 0;
+    return `<div class="row"><span>P${x.pi + 1} ${x.sp.name} (${ANAME[x.alliance]})</span><b>${x.stats.shots} shots · ${x.stats.cell} in the CELL (${pct}%) · ${x.stats.flower} in FLOWERS${rec ? ' · new best' : ' · best ' + prev}</b></div>`;
+  });
+  try { localStorage.setItem('biobuzz-sim-best', JSON.stringify(best)); } catch (e) { }
+  $('#resStats').innerHTML = '<h2>Drivers</h2>' + notes.join('');
+  $('#resNote').textContent = `${cfg.mode === 'match' ? 'Full match' : 'TeleOp only'} · ${hives[0].tips.auto + hives[0].tips.tele} red tips, ${hives[1].tips.auto + hives[1].tips.tele} blue tips`;
+}
+function togglePause() {
+  if (match.state === 'menu' || match.state === 'results') return;
+  match.paused = !match.paused; $('#pause').hidden = !match.paused; keys.clear();
+}
+function cycleCam(pi) { const rb = robots.find(r => r.pi === pi); if (!rb || match.state === 'menu') return; rb.cam = (rb.cam + 1) % 4; rb.camInit = false; toast(`P${pi + 1} camera: ${CAM_NAMES[rb.cam]}`, rb.alliance); }
+
+/* ================= CAMERAS + RENDER ================= */
+const CAM_NAMES = ['Driver station', 'Chase', 'Top down', 'Audience'];
+const cams = [new THREE.PerspectiveCamera(55, 1, 1, 4000), new THREE.PerspectiveCamera(55, 1, 1, 4000)];
+const camMenu = new THREE.PerspectiveCamera(50, 1, 1, 4000);
+function aimCam(cam, rb, dt, aspect) {
+  const pos = new THREE.Vector3(), look = new THREE.Vector3(); cam.up.set(0, 1, 0);
+  if (rb.cam === 0) { const sx = rb.alliance ? 1 : -1; pos.set(sx * 98, 64, clamp(rb.start.z, -36, 36)); look.set(rb.x * 0.7, 6, rb.z * 0.7); }
+  else if (rb.cam === 1) { const fx = Math.sin(rb.h), fz = -Math.cos(rb.h); pos.set(rb.x - fx * 44, 30, rb.z - fz * 44); look.set(rb.x + fx * 22, 8, rb.z + fz * 22); }
+  else if (rb.cam === 2) { const h = 86 / Math.tan(27.5 * D2R) / Math.min(1, aspect); pos.set(0, h, 0.01); look.set(0, 0, 0); cam.up.set(0, 0, -1); }
+  else { pos.set(0, 118, 220); look.set(0, 8, 8); }
+  const k = rb.camInit ? 1 - Math.exp(-dt * (rb.cam === 1 ? 7 : 4)) : 1; rb.camInit = true;
+  rb.camPos.lerp(pos, k); rb.camLook.lerp(look, k); if (k === 1) { rb.camPos.copy(pos); rb.camLook.copy(look); }
+  cam.position.copy(rb.camPos); cam.lookAt(rb.camLook);
+}
+function render(dt, now) {
+  const W = innerWidth, H = innerHeight;
+  if (canvas.width !== Math.floor(W * renderer.getPixelRatio()) || canvas.height !== Math.floor(H * renderer.getPixelRatio())) renderer.setSize(W, H, false);
+  const views = match.state === 'menu' ? [] : robots.filter(r => r.pi >= 0).sort((a, b) => a.pi - b.pi);
+  $('#split').hidden = views.length < 2;
+  renderer.setScissorTest(true);
+  if (!views.length) {
+    const a = now * 0.00006; camMenu.position.set(Math.sin(a) * 200, 105, Math.cos(a) * 200); camMenu.lookAt(0, 14, 0);
+    camMenu.aspect = W / H; camMenu.updateProjectionMatrix(); renderer.setViewport(0, 0, W, H); renderer.setScissor(0, 0, W, H); renderer.render(scene, camMenu); return;
+  }
+  views.forEach((rb, i) => {
+    const vw = W / views.length, x = i * vw, cam = cams[i], aspect = vw / H;
+    aimCam(cam, rb, dt, aspect); cam.aspect = aspect; cam.updateProjectionMatrix();
+    for (const r of robots) if (r.vis.label) r.vis.label.visible = !(r === rb && rb.cam === 1);
+    renderer.setViewport(x, 0, vw, H); renderer.setScissor(x, 0, vw, H); renderer.render(scene, cam);
+  });
+}
+function syncVisuals(dt) {
+  for (const b of balls) {
+    if (b.state === 'free' || b.state === 'flower' || b.state === 'queue') b.mesh.position.set(b.x, b.y, b.z);
+  }
+  for (const hv of hives) {
+    for (let c = 0; c < 2; c++) for (const b of hv.cells[c]) { tmpV.set(b.lx, b.ly, b.lz).applyMatrix4(hv.cg[c].matrixWorld); b.mesh.position.copy(tmpV); }
+    hv.panels.forEach((p, c) => { p.emissiveIntensity = (!hv.anim && c === hv.upIdx) ? 0.35 : 0; });
+  }
+  for (const rb of robots) {
+    const g = rb.vis.g; g.position.set(rb.x, 0, rb.z); g.rotation.y = -rb.h;
+    rb.vis.pips.forEach((p, i) => { const b = rb.held[i]; p.visible = !!b; if (b) { p.material = MAT['b_' + b.kind]; p.scale.setScalar(b.kind === 'pollen' ? 1 : 1.28); } });
+    const spin = rb.bot === 'full' ? rb.tps / 2600 : (rb.launcherOn ? rb.power : 0);
+    for (const f of rb.vis.fly) { if (rb.bot === 'full') f.rotation.y += spin * dt * 60; else f.rotation.x += spin * dt * 90; }
+    if (rb.vis.roller) rb.vis.roller.rotation.x -= rb.intake * dt * 18;
+    const fv = rb.vx * Math.sin(rb.h) - rb.vz * Math.cos(rb.h); for (const w of rb.vis.wheels) w.rotation.x -= fv / 2.05 * dt;
+    updateTraj(rb);
+  }
+}
+function updateTraj(rb) {
+  const line = rb.traj; let speed = 0;
+  if (cfg.aTraj && rb.pi >= 0) speed = rb.bot === 'full' ? (rb.tps > 200 ? tpsToSpeed(rb.tps) : 0) : (rb.launcherOn ? rb.power * STARTER_GAIN : 0);
+  if (!speed) { line.visible = false; return; }
+  const lp = launchPoint(rb), el = LAUNCH_DEG * D2R, hs = speed * Math.cos(el);
+  let x = lp.x, y = rb.sp.exitH, z = lp.z, vx = Math.sin(rb.h) * hs + rb.vx, vz = -Math.cos(rb.h) * hs + rb.vz, vy = speed * Math.sin(el);
+  const arr = line.geometry.attributes.position.array, dt = 0.008; let n = 0;
+  for (; n < 160; n++) { arr[n * 3] = x; arr[n * 3 + 1] = y; arr[n * 3 + 2] = z; if (y < 0 || Math.abs(x) > 80 || Math.abs(z) > 80) { n++; break; }
+    const sp = Math.hypot(vx, vy, vz), a = K_POLLEN * sp; vx -= a * vx * dt; vz -= a * vz * dt; vy -= (G + a * vy) * dt; x += vx * dt; y += vy * dt; z += vz * dt; }
+  line.geometry.setDrawRange(0, n); line.geometry.attributes.position.needsUpdate = true; line.visible = true;
+}
+
+/* ================= HUD ================= */
+function buildCards() {
+  $('#cards').innerHTML = robots.filter(r => r.pi >= 0).map(r => `<div class="pcard p${r.pi}${r.alliance ? ' b' : ''}" id="card${r.pi}"></div>`).join('');
+}
+let hudT = 0;
+function updateHud(dt) {
+  hudT -= dt; if (hudT > 0) return; hudT = 0.1;
+  const S = computeScore();
+  $('#sR').textContent = S[0].total; $('#sB').textContent = S[1].total;
+  const tips = al => hives[al] ? hives[al].tips.auto + hives[al].tips.tele : 0;
+  $('#tR').textContent = `${tips(0)} tip${tips(0) === 1 ? '' : 's'}`; $('#tB').textContent = `${tips(1)} tip${tips(1) === 1 ? '' : 's'}`;
+  const st = match.state; let per = '', clk = '', sub = '';
+  if (st === 'countdown') { per = 'GET READY'; clk = cfg.mode === 'match' ? '0:30' : '2:00'; }
+  else if (st === 'auto') { per = 'AUTO'; clk = fmt(AUTO_T - match.t); sub = 'Robot runs its AUTO program'; }
+  else if (st === 'transition') { per = 'TRANSITION'; clk = fmt(TRANS_T - match.t); sub = 'Robots must stay still'; }
+  else if (st === 'teleop') { const left = TELE_T - match.t; per = 'TELEOP'; clk = fmt(left); sub = match.flowerOpen ? (left <= 20 ? 'Get to your LOADING ZONE' : 'FLOWERS OPEN') : `FLOWERS unlock in ${fmt(left - 60)}`; }
+  else if (st === 'practice') { per = 'PRACTICE'; clk = fmt(match.t); sub = 'Backspace resets the field'; }
+  else if (st === 'end') { per = 'FINAL'; clk = '0:00'; sub = 'Balls coming to rest'; }
+  $('#period').textContent = per; $('#clock').textContent = clk; $('#sub').textContent = sub;
+  for (const rb of robots) {
+    if (rb.pi < 0) continue; const el = $('#card' + rb.pi); if (!el) continue;
+    const pips = [0, 1, 2, 3].map(i => `<span class="pip ${rb.held[i] ? rb.held[i].kind : ''}"></span>`).join('');
+    let mech = '', pct = 0, ok = false;
+    if (rb.bot === 'starter') {
+      pct = rb.launcherOn ? Math.min(1, rb.launcherT / SPINUP) : 0; ok = rb.state === 'READY' || rb.state === 'FIRING';
+      mech = `<div class="row"><span>Launcher</span><b>${rb.state}</b></div><div class="bar"><i class="${ok ? 'ok' : ''}" style="width:${pct * 100}%"></i></div>
+        <div class="row"><span>Power</span><b>${rb.power.toFixed(3)}${rb.power === STARTER_DEFAULT ? ' (default)' : ''}</b></div>`;
+    } else {
+      pct = rb.tpsTarget > 0 ? Math.min(1, rb.tps / rb.tpsTarget) : rb.tps / FLY_MAX; ok = rb.ready;
+      const ms = rb.mode === 'OFF' ? 'OFF' : rb.ready ? 'READY' : rb.sol && !rb.sol.ok && rb.mode !== 'SPIN' ? rb.sol.why : rb.mode === 'SPIN' ? 'PRE-SPIN' : 'AIMING';
+      mech = `<div class="row"><span>Shooter · ${rb.target === 'hive' ? 'HIVE' : 'FLOWER'}</span><b>${ms}</b></div><div class="bar"><i class="${ok ? 'ok' : ''}" style="width:${pct * 100}%"></i></div>
+        <div class="row"><span>Flywheel</span><b>${Math.round(rb.tps)} / ${Math.round(rb.tpsTarget)} t/s</b></div>
+        <div class="row"><span>Drive</span><b>${rb.fieldCentric ? 'Field-centric' : 'Robot-centric'}</b></div>`;
+    }
+    let assist = '';
+    if (cfg.aDist && hives.length) {
+      const hv = hives[rb.alliance], lp = launchPoint(rb), d = Math.hypot(hv.aim.x - lp.x, hv.aim.z - lp.z), side = (lp.z - hv.open.z) * hv.nz > 0;
+      const half = hv.nz > 0 ? 'audience' : 'far';
+      assist = `<div class="row"><span>To your CELL</span><b class="${side ? 'good' : 'warn'}">${Math.round(d)} in · ${side ? 'good side' : 'go to ' + half + ' side'}</b></div>`
+        + (rb.bot === 'starter' ? `<div class="row"><span>Sweet spot at 0.145</span><b>${STARTER_SWEET_IN} in</b></div>` : '');
+    }
+    const acc = rb.stats.shots ? Math.round(100 * rb.stats.cell / rb.stats.shots) : 0;
+    el.innerHTML = `<div class="ph"><span>P${rb.pi + 1} · ${rb.sp.name}</span><em>${CAM_NAMES[rb.cam]}</em></div><div class="pips">${pips}</div>${mech}${assist}
+      <div class="row"><span>Shots</span><b>${rb.stats.shots} · ${rb.stats.cell} in (${acc}%)</b></div>`;
+  }
+}
+
+/* ================= MENU ================= */
+function seg(el, key, opts, cur, colorFn) {
+  el.innerHTML = opts.map(([v, label]) => `<button data-v="${v}" class="${String(v) === String(cur) ? 'on' : ''} ${colorFn ? colorFn(v) : ''}">${label}</button>`).join('');
+  el.dataset.k = key;
+}
+function renderPlayers() {
+  cfg.players.forEach((p, i) => {
+    const box = $('#pl' + i);
+    box.innerHTML = `<div class="lab"><span>Player ${i + 1}</span><em>${i === 0 ? 'Keys W A S D' : 'Keys I J K L or arrows'}${getPad(i) ? ' · gamepad found' : ''}</em></div>
+      <div class="seg"></div><div class="seg"></div><div class="seg"></div>`;
+    const s = box.querySelectorAll('.seg');
+    seg(s[0], `p${i}.bot`, (i === 0 ? [] : [['off', 'Off']]).concat([['starter', 'StarterBot'], ['full', 'FullBot']]), p.bot);
+    if (p.bot === 'off') { s[1].remove(); s[2].remove(); return; }
+    seg(s[1], `p${i}.al`, [[0, 'Red'], [1, 'Blue']], p.al, v => +v ? 'b' : 'r');
+    seg(s[2], `p${i}.start`, STARTS.map((st, k) => [k, st.name]), p.start);
+  });
+  document.querySelectorAll('.seg[data-k="mode"] button').forEach(b => b.classList.toggle('on', b.dataset.v === cfg.mode));
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('.seg button'); if (!b) return; const k = b.parentElement.dataset.k, v = b.dataset.v;
+  if (k === 'mode') cfg.mode = v;
+  else { const [p, f] = k.split('.'); const pl = cfg.players[+p[1]]; pl[f] = f === 'bot' ? v : +v; }
+  renderPlayers(); resetField();
+});
+$('#aDist').addEventListener('change', e => cfg.aDist = e.target.checked);
+$('#aTraj').addEventListener('change', e => cfg.aTraj = e.target.checked);
+$('#aSound').addEventListener('change', e => cfg.sound = e.target.checked);
+$('#go').addEventListener('click', () => { ac(); startGame(); });
+$('#resume').addEventListener('click', togglePause);
+$('#restart').addEventListener('click', () => { startGame(); });
+$('#tomenu').addEventListener('click', toMenu);
+$('#again').addEventListener('click', startGame);
+$('#resMenu').addEventListener('click', toMenu);
+function toMenu() { match.state = 'menu'; match.paused = false; ['#pause', '#results', '#hud', '#cd'].forEach(s => $(s).hidden = true); $('#menu').hidden = false; renderPlayers(); resetField(); }
+const K = c => `<kbd>${c}</kbd>`;
+const KEYROWS = [
+  ['Drive forward / back', K('W') + K('S'), K('I') + K('K')],
+  ['Strafe (FullBot) / turn (StarterBot)', K('A') + K('D'), K('J') + K('L')],
+  ['Turn', K('Q') + K('E'), K('U') + K('O')],
+  ['Slow mode (hold)', K('Left Shift'), K('Right Shift')],
+  ['Shoot (hold)', K('Space'), K('Enter')],
+  ['Launcher pre-spin on / off', K('C'), K(']')],
+  ['Launcher off', K('X'), K('[')],
+  ['FullBot intake (hold)', K('R'), K('P')],
+  ['Spit out / StarterBot unjam (hold)', K('F'), K(';')],
+  ['FullBot aim only (hold)', K('G'), K('H')],
+  ['FullBot target HIVE / FLOWER', K('T'), K('-')],
+  ['FullBot field-centric / reset heading', K('B') + ' ' + K('N'), K('Y') + ' ' + K('=')],
+  ['StarterBot power −/+ 0.005', K('1') + K('2'), K('7') + K('8')],
+  ['StarterBot power −/+ 0.025', K('3') + K('4'), K('9') + K('0')],
+  ['Camera', K('V'), K('M')]];
+const keyHtml = '<tr><th>Action</th><th>Player 1</th><th>Player 2</th></tr>' + KEYROWS.map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td></tr>`).join('') + `<tr><td>Pause / reset practice</td><td colspan="2">${K('Esc')} · ${K('Backspace')}</td></tr>`;
+$('#keytable').innerHTML = keyHtml; $('#keytable2').innerHTML = keyHtml;
+
+/* ================= LOOP ================= */
+let last = performance.now();
+function gameUpdate(dt) {
+  pollPadMeta();
+  if (match.paused) return;
+  advanceMatch(dt);
+  const st = match.state, live = st === 'auto' || st === 'teleop' || st === 'practice';
+  for (const rb of robots) {
+    const inp = st === 'auto' ? autoInput(rb, match.t) : (st === 'teleop' || st === 'practice') ? readInput(rb.pi, rb.bot) : blankInput();
+    robotLogic(rb, inp, dt, live);
+  }
+  const n = 4; for (let i = 0; i < n; i++) physicsStep(dt / n);
+}
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = Math.min(0.05, Math.max(0.001, (now - last) / 1000)); last = now;
+  try {
+    if (match.state !== 'menu' && match.state !== 'results') gameUpdate(dt);
+    syncVisuals(dt);
+    if (match.state !== 'menu' && match.state !== 'results') updateHud(dt);
+    render(dt, now);
+  } catch (err) { console.error(err); }
+}
+
+/* ================= BOOT ================= */
+resetField();
+// Calibrate the StarterBot so the team default power (0.145) scores from STARTER_SWEET_IN away from the CELL.
+{
+  const aim = hives[0].aim, s = solveSpeed(STARTER_SWEET_IN, aim.y - BOT.starter.exitH, 3000);
+  if (s) STARTER_GAIN = s.v / STARTER_DEFAULT;
+}
+renderPlayers();
+window.addEventListener('gamepadconnected', () => { if (match.state === 'menu') renderPlayers(); });
+window.__sim = { match, cfg, get robots() { return robots; }, get hives() { return hives; }, get balls() { return balls; }, startGame, computeScore,
+  step(dt, draw) { gameUpdate(dt); syncVisuals(dt); updateHud(dt); if (draw !== false) render(dt, performance.now()); } };
+requestAnimationFrame(frame);
+})();
+</script>

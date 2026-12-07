@@ -37,7 +37,7 @@ import java.util.List;
  * Both StarterBotTeleOp and AutoMode use this so names, directions and tuning live in one place.
  *
  * Robot configuration names (set these on the Driver Station):
- *   Motors:    Rear_Left, Rear_Right, launcher, intake (feeder motor, port 3)
+ *   Motors:    Rear_Left, Rear_Right, launcher, intake (port 3)
  *   CR Servos: left_transition_servo, right_transition_servo
  *
  * Every device is optional: if a name is missing from the configuration the OpMode still runs, that part just
@@ -45,10 +45,12 @@ import java.util.List;
  */
 public class StarterBotHardware {
 
-    // ---------------- Feeder ("intake" motor) ----------------
-    // Flip this if the feeder spins the wrong way when shooting (positive feeder power = feed into launcher).
-    public static final boolean REVERSE_FEEDER = true;
-    // Transition servos also run with the feeder. Flip a boolean if that servo spins the wrong way when feeding.
+    // ---------------- Intake motor + transition servos ----------------
+    // These are controlled separately: the intake can spin on its own while the transition only runs to shoot.
+    // Flip this if the intake spins the wrong way (positive intake power = pull POLLEN in).
+    public static final boolean REVERSE_INTAKE = true;
+    public static final double INTAKE_POWER = 1.0; // power when the intake is toggled on in TeleOp
+    // Flip a boolean if that transition servo spins the wrong way when feeding.
     public static final boolean REVERSE_LEFT_TRANSITION = false;
     public static final boolean REVERSE_RIGHT_TRANSITION = true;
 
@@ -71,7 +73,7 @@ public class StarterBotHardware {
 
     public DcMotor rearLeft, rearRight;
     public DcMotorEx launcher;
-    public DcMotor feeder;
+    public DcMotor intake;
     public CRServo leftTransitionServo, rightTransitionServo;
 
     private HardwareMap hardwareMap;
@@ -85,7 +87,7 @@ public class StarterBotHardware {
         rearLeft = opt(DcMotor.class, "Rear_Left");
         rearRight = opt(DcMotor.class, "Rear_Right");
         launcher = opt(DcMotorEx.class, "launcher");
-        feeder = opt(DcMotor.class, "intake");
+        intake = opt(DcMotor.class, "intake");
         leftTransitionServo = opt(CRServo.class, "left_transition_servo");
         rightTransitionServo = opt(CRServo.class, "right_transition_servo");
 
@@ -106,10 +108,10 @@ public class StarterBotHardware {
             launcher.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT); // coast down, don't slam the flywheel
         }
 
-        if (feeder != null) {
-            feeder.setDirection(REVERSE_FEEDER ? DcMotorSimple.Direction.REVERSE : DcMotorSimple.Direction.FORWARD);
-            feeder.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
-            feeder.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
+        if (intake != null) {
+            intake.setDirection(REVERSE_INTAKE ? DcMotorSimple.Direction.REVERSE : DcMotorSimple.Direction.FORWARD);
+            intake.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
+            intake.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
         }
         if (leftTransitionServo != null) leftTransitionServo.setDirection(
                 REVERSE_LEFT_TRANSITION ? DcMotorSimple.Direction.REVERSE : DcMotorSimple.Direction.FORWARD);
@@ -166,14 +168,24 @@ public class StarterBotHardware {
         return n == 0 ? 0 : (sum / n) / DRIVE_TICKS_PER_INCH;
     }
 
-    // ---------------- Feeder ----------------
+    // ---------------- Intake / transition ----------------
 
-    /** Positive = feed POLLEN into the launcher, negative = back out a jam. */
-    public void setFeeder(double power) {
+    /** Intake motor only. Positive = pull POLLEN in, negative = spit it out. */
+    public void setIntake(double power) {
+        if (intake != null) intake.setPower(clip(power, -1, 1));
+    }
+
+    /** Transition servos only. Positive = feed POLLEN into the launcher, negative = back out a jam. */
+    public void setTransition(double power) {
         power = clip(power, -1, 1);
-        if (feeder != null) feeder.setPower(power);
         if (leftTransitionServo != null) leftTransitionServo.setPower(power);
         if (rightTransitionServo != null) rightTransitionServo.setPower(power);
+    }
+
+    /** Intake and transition together (used by auto to shoot). */
+    public void setFeeder(double power) {
+        setIntake(power);
+        setTransition(power);
     }
 
     // ---------------- Launcher ----------------

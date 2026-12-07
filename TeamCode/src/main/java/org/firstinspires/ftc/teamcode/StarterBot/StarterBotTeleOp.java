@@ -36,8 +36,9 @@ import com.qualcomm.robotcore.util.ElapsedTime;
  *
  *   Y                   Launcher on / off (pre-spin while driving to the HIVE)
  *   B                   Launcher off
- *   Right bumper (hold) SHOOT: turns the launcher on if needed, feeds once it has spun up
- *   X (hold)            Feeder (intake motor + transition servos) backwards to clear a jam
+ *   A                   Intake on / off (spins on its own, separate from the transition)
+ *   Right bumper (hold) SHOOT: turns the launcher on if needed, runs the transition once it has spun up
+ *   X (hold)            Intake + transition backwards to clear a jam
  *
  *   Dpad up / down      Launcher power +/- 0.01   (shots long -> down, short -> up)
  *   Dpad right / left   Launcher power +/- 0.05
@@ -52,6 +53,7 @@ public class StarterBotTeleOp extends OpMode {
     private final StarterBotHardware robot = new StarterBotHardware();
     private final ElapsedTime launcherTimer = new ElapsedTime(); // time since the launcher was turned on
     private boolean launcherOn = false;
+    private boolean intakeOn = false;
     private double launcherPower = StarterBotHardware.LAUNCHER_DEFAULT_POWER;
 
     @Override
@@ -92,14 +94,20 @@ public class StarterBotTeleOp extends OpMode {
 
         boolean spunUp = launcherOn && launcherTimer.seconds() >= StarterBotHardware.LAUNCHER_SPINUP_SEC;
 
-        // ---------------- Feeder ----------------
-        double feederPower = 0;
-        if (gamepad1.x || gamepad2.x) {
-            feederPower = -1; // unjam
+        // ---------------- Intake (independent of the transition) ----------------
+        boolean unjam = gamepad1.x || gamepad2.x;
+        if (gamepad1.aWasPressed() || gamepad2.aWasPressed()) intakeOn = !intakeOn;
+        double intakePower = unjam ? -1 : (intakeOn ? StarterBotHardware.INTAKE_POWER : 0);
+        robot.setIntake(intakePower);
+
+        // ---------------- Transition ----------------
+        double transitionPower = 0;
+        if (unjam) {
+            transitionPower = -1;
         } else if (shooting && spunUp) {
-            feederPower = 1;
+            transitionPower = 1;
         }
-        robot.setFeeder(feederPower);
+        robot.setTransition(transitionPower);
 
         // ---------------- Telemetry ----------------
         String missing = robot.missing();
@@ -110,7 +118,8 @@ public class StarterBotTeleOp extends OpMode {
         telemetry.addData("Launcher power (dpad)", "%.3f", launcherPower);
         telemetry.addData("Launcher speed", "%.0f RPM (0 = no encoder, that's OK)", robot.launcherRpm());
         telemetry.addData("Battery", "%.1f V", robot.batteryVoltage());
-        telemetry.addData("Feeder", "%.2f", feederPower);
+        telemetry.addData("Intake (A)", "%s  %.2f", intakeOn ? "ON" : "off", intakePower);
+        telemetry.addData("Transition", "%.2f", transitionPower);
     }
 
     @Override
