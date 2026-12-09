@@ -57,7 +57,9 @@ public class StarterBotTeleOp extends OpMode {
 
     private double big_boy_necter = 0.5;
     private double little_girl_pollen = 0.6;
+    private boolean diddy_blood = false; // set to true to have gamepad 2 and gamepad 1 have the same controls. set to false to have gamepad 2 have debug controls
     private double launcherPower = StarterBotHardware.LAUNCHER_DEFAULT_POWER;
+    double scale = 1;
 
     @Override
     public void init() {
@@ -74,40 +76,43 @@ public class StarterBotTeleOp extends OpMode {
 
     @Override
     public void loop() {
+        // ---------------- DEBUG ----------------
+        if (!diddy_blood && gamepad2.dpadDownWasPressed()) scale -= 0.2;
+        if (!diddy_blood && gamepad2.dpadUpWasPressed()) scale += 0.2;
+
         // ---------------- Launcher power tuning ----------------
         double step = StarterBotHardware.LAUNCHER_POWER_STEP;
-        if (gamepad1.dpadUpWasPressed() || gamepad2.dpadUpWasPressed()) launcherPower += step;
-        if (gamepad1.dpadDownWasPressed() || gamepad2.dpadDownWasPressed()) launcherPower -= step;
-        if (gamepad1.dpadRightWasPressed() || gamepad2.dpadRightWasPressed()) launcherPower += 5 * step;
-        if (gamepad1.dpadLeftWasPressed() || gamepad2.dpadLeftWasPressed()) launcherPower -= 5 * step;
+        if (gamepad1.dpadUpWasPressed() || (diddy_blood ? gamepad2.dpadUpWasPressed():false)) launcherPower += step;
+        if (gamepad1.dpadDownWasPressed() || (diddy_blood ? gamepad2.dpadDownWasPressed():false)) launcherPower -= step;
+        if (gamepad1.dpadRightWasPressed() || (diddy_blood ? gamepad2.dpadRightWasPressed():false)) launcherPower += 5 * step;
+        if (gamepad1.dpadLeftWasPressed() || (diddy_blood ? gamepad2.dpadLeftWasPressed():false)) launcherPower -= 5 * step;
 
-        if (gamepad1.a || gamepad2.a) launcherPower = big_boy_necter;
-        if (gamepad1.b || gamepad2.b) launcherPower = little_girl_pollen;
+        if (gamepad1.a || (diddy_blood ? gamepad2.a:false)) launcherPower = big_boy_necter;
+        if (gamepad1.b || (diddy_blood ? gamepad2.b:false)) launcherPower = little_girl_pollen;
 
         launcherPower = StarterBotHardware.clip(launcherPower, 0, StarterBotHardware.LAUNCHER_MAX_POWER);
 
         // ---------------- Drive ----------------
         double forward = deadzone(-gamepad1.left_stick_y); // stick forward is negative
         double turn = deadzone(gamepad1.right_stick_x);
-        double scale = gamepad1.left_bumper ? SLOW_MODE_SCALE : 1.0;
         robot.drive(forward * scale, turn * scale);
 
         // ---------------- Launcher ----------------
-        if (gamepad1.yWasPressed() || gamepad2.yWasPressed()) setLauncher(!launcherOn);
+        if (gamepad1.yWasPressed() || (diddy_blood ? gamepad2.yWasPressed():false)) setLauncher(!launcherOn);
         robot.setLauncherPower(launcherOn ? launcherPower : 0);
 
         boolean spunUp = launcherOn && launcherTimer.seconds() >= StarterBotHardware.LAUNCHER_SPINUP_SEC;
 
         // ---------------- Intake (independent of the transition) ----------------
-        boolean intake_in = gamepad1.right_trigger_pressed || gamepad2.right_trigger_pressed;
-        boolean intake_out = gamepad1.left_trigger_pressed || gamepad2.left_trigger_pressed;
+        boolean intake_in = gamepad1.right_trigger_pressed || (diddy_blood ? gamepad2.right_trigger_pressed:false);
+        boolean intake_out = gamepad1.left_trigger_pressed || (diddy_blood ? gamepad2.left_trigger_pressed:false);
         double intakePower = intake_in ? -StarterBotHardware.INTAKE_POWER : (intake_out ? StarterBotHardware.INTAKE_POWER : 0);
         robot.setIntake(intakePower);
 
         // ---------------- Transition ----------------
         double transitionPower = 0;
-        boolean trans_servo_girl_in = gamepad1.right_bumper || gamepad2.right_bumper;
-        boolean trans_servo_boy_out = gamepad1.left_bumper || gamepad2.left_bumper;
+        boolean trans_servo_girl_in = gamepad1.right_bumper || (diddy_blood ? gamepad2.right_bumper:false);
+        boolean trans_servo_boy_out = gamepad1.left_bumper || (diddy_blood ? gamepad2.left_bumper:false);
         if (trans_servo_girl_in) {
             transitionPower = -1;
         } else if (trans_servo_boy_out) {
@@ -118,7 +123,8 @@ public class StarterBotTeleOp extends OpMode {
         // ---------------- Telemetry ----------------
         String missing = robot.missing();
         if (!missing.isEmpty()) telemetry.addData("MISSING (check config names)", missing);
-        telemetry.addData("Drive", gamepad1.left_bumper ? "SLOW" : "normal");
+        telemetry.addData("Debug", diddy_blood ? "Off" : "On");
+        telemetry.addData("Scale", scale);
         telemetry.addData("Launcher", "%s  %s", launcherOn ? "ON" : "off", spunUp ? "READY" : "");
         telemetry.addData("Launcher power (dpad)", "%.3f", launcherPower);
         telemetry.addData("Launcher speed", "%.0f RPM (0 = no encoder, that's OK)", robot.launcherRpm());
