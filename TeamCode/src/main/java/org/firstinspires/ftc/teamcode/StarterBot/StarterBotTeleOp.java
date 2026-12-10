@@ -60,6 +60,7 @@ public class StarterBotTeleOp extends OpMode {
     private boolean diddy_blood = false; // set to true to have gamepad 2 and gamepad 1 have the same controls. set to false to have gamepad 2 have debug controls
     private double launcherPower = StarterBotHardware.LAUNCHER_DEFAULT_POWER;
     double scale = 1;
+    boolean launcher_reverse = false;
 
     @Override
     public void init() {
@@ -99,7 +100,8 @@ public class StarterBotTeleOp extends OpMode {
 
         // ---------------- Launcher ----------------
         if (gamepad1.yWasPressed() || (diddy_blood ? gamepad2.yWasPressed():false)) setLauncher(!launcherOn);
-        robot.setLauncherPower(launcherOn ? launcherPower : 0);
+        launcher_reverse = gamepad1.xWasPressed() || (diddy_blood ? gamepad2.xWasPressed() : false);
+        robot.setLauncherPower(launcherOn ? (launcher_reverse ? -launcherPower : launcherPower) : 0);
 
         boolean spunUp = launcherOn && launcherTimer.seconds() >= StarterBotHardware.LAUNCHER_SPINUP_SEC;
 
